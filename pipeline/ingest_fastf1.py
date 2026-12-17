@@ -1,4 +1,5 @@
 """Incremental FastF1 ingestion (2018 onwards): laps, session results, weather and fastest-lap telemetry.
+Practice sessions (FP1-FP3) are loaded for laps and weather only (long-run pace); telemetry is Q and R only.
 
 Each run loads only sessions that are finished and not yet in the manifest, up to --max-sessions,
 so the first backfill spreads over several scheduled runs and later runs pick up the newest race.
@@ -14,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 import pandas as pd
 
-from config import FASTF1_CACHE, FASTF1_FIRST_SEASON, FASTF1_SESSIONS, LAKE, TELEMETRY_STEP_M
+from config import FASTF1_CACHE, FASTF1_FIRST_SEASON, FASTF1_SESSIONS, LAKE, SESSION_NAMES, TELEMETRY_STEP_M
 
 OUT = LAKE / "fastf1"
 MANIFEST = OUT / "_manifest.parquet"
@@ -45,7 +46,7 @@ def pending(now: datetime, years: list[int]) -> list[tuple[int, int, str, str]]:
         for ev in sched.itertuples():
             names = [getattr(ev, f"Session{i}", "") for i in range(1, 6)]
             for s in FASTF1_SESSIONS:
-                full = {"Q": "Qualifying", "S": "Sprint", "R": "Race"}[s]
+                full = SESSION_NAMES[s]
                 if full not in names:
                     continue
                 when = getattr(ev, f"Session{names.index(full) + 1}DateUtc")
@@ -148,7 +149,9 @@ def run(max_sessions: int, years: list[int] | None, budget_min: float) -> dict:
     fastf1.Cache.enable_cache(str(FASTF1_CACHE))
     now = datetime.now(timezone.utc)
     years = years or list(range(FASTF1_FIRST_SEASON, now.year + 1))
-    todo = sorted(pending(now, years), key=lambda x: (-x[0], -x[1]))  # newest first: latest race is always in
+    prio = {s: i for i, s in enumerate(FASTF1_SESSIONS)}
+    # newest weekend first (the latest race always gets in); within a weekend Q/S/R before practice
+    todo = sorted(pending(now, years), key=lambda x: (-x[0], -x[1], prio[x[2]]))
     t0, rows, done = time.time(), [], 0
     for year, rnd, s, name in todo[:max_sessions]:
         if (time.time() - t0) / 60 > budget_min:
@@ -157,10 +160,12 @@ def run(max_sessions: int, years: list[int] | None, budget_min: float) -> dict:
         key = {"year": year, "round": rnd, "session": s}
         try:
             ses = fastf1.get_session(year, rnd, s)
-            ses.load(laps=True, telemetry=True, weather=True, messages=False)
+            practice = s.startswith("FP")
+            ses.load(laps=True, telemetry=not practice, weather=True, messages=False)
             laps = laps_table(ses, key)
             save("laps", laps, key)
-            save("results", results_table(ses, key), key)
+            if not practice:
+                save("results", results_table(ses, key), key)
             save("weather", weather_table(ses, key), key)
             if s in ("Q", "R"):
                 save("telemetry", telemetry_table(ses, key), key)

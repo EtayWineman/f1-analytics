@@ -12,7 +12,8 @@ FASTF1_CACHE = RAW / "fastf1_cache"
 WAREHOUSE = DATA / "f1.duckdb"
 
 FASTF1_FIRST_SEASON = 2018         # full lap timing and telemetry are available from here on
-FASTF1_SESSIONS = ["Q", "S", "R"]  # qualifying, sprint, race
+FASTF1_SESSIONS = ["Q", "S", "R", "FP1", "FP2", "FP3"]  # quali, sprint, race, practice (laps only)
+SESSION_NAMES = {"Q": "Qualifying", "S": "Sprint", "R": "Race", "FP1": "Practice 1", "FP2": "Practice 2", "FP3": "Practice 3"}
 TELEMETRY_STEP_M = 10              # resample fastest-lap telemetry to one sample every 10 m
 
 for p in (RAW, LAKE, FASTF1_CACHE):

@@ -1,0 +1,39 @@
+unit_tests:
+  - name: long_runs_drop_push_and_traffic_laps
+    description: A push lap sets the session best but is not part of a run; a lap 1.5 s off the run median is dropped; runs under 5 laps are ignored.
+    model: practice_long_runs
+    given:
+      - input: ref('stg_ff1_laps')
+        rows:
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 1, lap_number: 3, lap_time_s: 95.0, tyre_life: 2, compound: SOFT, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 10, lap_time_s: 100.0, tyre_life: 1, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 11, lap_time_s: 100.2, tyre_life: 2, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 12, lap_time_s: 100.4, tyre_life: 3, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 13, lap_time_s: 100.6, tyre_life: 4, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 14, lap_time_s: 100.8, tyre_life: 5, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: AAA, team: T, stint: 2, lap_number: 15, lap_time_s: 103.0, tyre_life: 6, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: BBB, team: T, stint: 1, lap_number: 10, lap_time_s: 100.1, tyre_life: 1, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: BBB, team: T, stint: 1, lap_number: 11, lap_time_s: 100.3, tyre_life: 2, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: BBB, team: T, stint: 1, lap_number: 12, lap_time_s: 100.5, tyre_life: 3, compound: MEDIUM, clean_lap: true}
+          - {year: 2026, round: 1, race_key: 202601, session: FP2, driver: BBB, team: T, stint: 1, lap_number: 13, lap_time_s: 100.7, tyre_life: 4, compound: MEDIUM, clean_lap: true}
+    expect:
+      rows:
+        - {driver: AAA, stint: 2, laps: 5, med_s: 100.4, start_age: 1}
+  - name: wet_race_needs_wet_tyres_not_just_drops
+    description: Rain on the sensor alone does not make a wet race; 10%+ of laps on intermediates or wets does.
+    model: race_weather
+    given:
+      - input: source('raw', 'ff1_weather')
+        rows:
+          - {year: 2026, round: 1, session: R, track_temp_c: 30, rainfall: true}
+          - {year: 2026, round: 2, session: R, track_temp_c: 18, rainfall: true}
+      - input: source('raw', 'ff1_laps')
+        rows:
+          - {year: 2026, round: 1, session: R, compound: MEDIUM}
+          - {year: 2026, round: 1, session: R, compound: MEDIUM}
+          - {year: 2026, round: 2, session: R, compound: INTERMEDIATE}
+          - {year: 2026, round: 2, session: R, compound: MEDIUM}
+    expect:
+      rows:
+        - {race_key: 202601, wet_race: false}
+        - {race_key: 202602, wet_race: true}

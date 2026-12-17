@@ -9,7 +9,7 @@ on:
     inputs:
       max_sessions:
         description: "Max FastF1 sessions to download this run"
-        default: "60"
+        default: "80"
       skip_fastf1:
         description: "Skip FastF1 (F1DB only)"
         type: boolean
@@ -55,7 +55,7 @@ jobs:
           if [ "${{ inputs.skip_fastf1 }}" = "true" ]; then
             python pipeline/run.py --skip-fastf1
           else
-            python pipeline/run.py --max-sessions "${{ inputs.max_sessions || '60' }}" --budget-min 45
+            python pipeline/run.py --max-sessions "${{ inputs.max_sessions || '80' }}" --budget-min 45
           fi
 
       - name: Smoke-test the app against the new warehouse

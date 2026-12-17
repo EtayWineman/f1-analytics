@@ -14,11 +14,12 @@ Every Formula 1 season since 1950 in one app, updated automatically after each s
 | **Season** | Standings and how they moved through the year, title odds, the latest podium, next-race forecast |
 | **Drivers** | Career, teammate head-to-heads, season detail and rating history; **compare** 2–4 drivers, aligned by season or by career year |
 | **Teams** | History, season detail, reliability and pit crew, driver line-ups; **compare** teams across any span of seasons |
-| **Race explorer** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tyre degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle) |
-| **Ratings & predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast |
-| **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability |
+| **Race explorer** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tyre degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle), and practice long runs next to real race pace |
+| **Circuits** | Every circuit grouped into track types, which car is strongest on which type in any season, and a profile per circuit |
+| **Ratings & predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast, and a scorecard of how accurate that forecast has been |
+| **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability, weather (which cars like heat, who is strongest in the wet) |
 
-Lap-level data (laps, stints, telemetry, weather) starts in 2018, which is where the F1 live-timing archive starts. Everything else goes back to 1950.
+Lap-level data (laps, stints, practice long runs, telemetry, weather) starts in 2018, which is where the F1 live-timing archive starts. Everything else goes back to 1950.
 
 ## Architecture
 
@@ -28,13 +29,15 @@ F1DB (git, YAML) ──┐                        ┌─ staging (views) ─┐
 FastF1 (live timing)┘   incremental per session                   models + data tests       ratings · title odds · forecast
 ```
 
-* **Ingest.** `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid.
+* **Ingest.** `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid (qualifying and race), plus practice laps for long-run analysis.
 * **Warehouse.** `pipeline/load_warehouse.py` rebuilds `data/f1.duckdb` from the lake on every run, so builds are deterministic.
-* **Transform.** dbt models in `dbt/models`: staging cleans and types the sources; marts hold teammate head-to-heads, career and season aggregates, quali gaps, race pace, fuel-corrected stint degradation, pit-crew deltas and reliability by engine. Data tests guard keys and invariants (for example, the champion always has the most points).
+* **Transform.** dbt models in `dbt/models`: staging cleans and types the sources; marts hold teammate head-to-heads, career and season aggregates, quali gaps, race pace, fuel-corrected stint degradation, pit-crew deltas and reliability by engine. Data tests guard keys and invariants (for example, the champion always has the most points), and dbt unit tests pin the trickier logic (long-run detection, the wet-race rule) to hand-made inputs.
 * **Models.** `pipeline/analytics.py` writes:
   * **Driver ratings.** Elo computed only from teammate comparisons (qualifying and race), because a teammate is the one rival with the same car. Mechanical retirements are excluded. Shared teammates chain every era onto one scale.
   * **Title odds.** Plackett–Luce Monte Carlo over the remaining rounds (4,000 seasons), using recent form shrunk towards the field. Recomputed after every round since 2014.
-  * **Next-race forecast.** Each team's expected qualifying gap: 70% from its recent form and 30% from its record at this track, then split between its two drivers by their head-to-head.
+  * **Circuit types.** k-means on pole speed (relative to that season's calendar), corners per km and street/permanent. Five groups: high-speed permanent, medium-speed permanent, fast & low-drag, street, tight street.
+  * **Next-race forecast.** Each team's expected qualifying gap from its recent form and its form on the same track type, then split between its two drivers by their head-to-head. The weights are chosen by grid search on 2014–2021.
+  * **Forecast backtest.** Every Grand Prix since 2014 is re-forecast using only earlier races and scored against the real grid (rank correlation, places off, pole and top-three hits), next to two baselines. Seasons from 2022 onward are out of sample. So far the forecast clearly beats "repeat the last grid", and track type adds only a little over recent form; history at the exact circuit did not help and was dropped.
 * **App.** `app/` is a multipage Streamlit app. It reads the warehouse read-only and caches each query for an hour.
 
 ## How the data stays fresh
@@ -46,7 +49,7 @@ FastF1 (live timing)┘   incremental per session                   models + dat
 3. smoke-tests every page against the new warehouse,
 4. uploads `f1.duckdb`, `build_report.json` and the lake tarball to the `data-latest` release.
 
-The deployed app downloads `f1.duckdb` from that release and checks for a newer one every hour, so no redeploy is needed. The first runs work through the FastF1 backfill from 2018 (about 60 sessions per run). To speed it up, start **Actions → Refresh data → Run workflow** with a larger `max_sessions`.
+The deployed app downloads `f1.duckdb` from that release and checks for a newer one every hour, so no redeploy is needed. The first runs work through the FastF1 backfill from 2018 (about 80 sessions per run, newest first). To speed it up, start **Actions → Refresh data → Run workflow** with a larger `max_sessions`.
 
 ## Run it locally
 

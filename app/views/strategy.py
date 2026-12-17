@@ -1,17 +1,17 @@
-"""Strategy & car performance: tyre degradation, car speed profile, pit crews, reliability, development."""
+"""Strategy & car performance: tyre degradation, car speed profile, pit crews, reliability, development, weather."""
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Strategy & car performance", "Tyres · speed profile · pit crews · reliability · development")
+ui.page("Strategy & car performance", "Tyres · speed profile · pit crews · reliability · development · weather")
 years = D.seasons()
 year = st.selectbox("Season", years, key="sc_year")
 cs = D.q("select constructor_id, constructor_name, color, championship_position from marts.constructor_season where year = ? order by championship_position", (year,))
 colors = dict(zip(cs.constructor_name, cs.color))
 
-t1, t2, t3, t4, t5 = st.tabs(["Car development", "Speed profile", "Tyre degradation", "Pit crews", "Reliability"])
+t1, t2, t3, t4, t5, t6 = st.tabs(["Car development", "Speed profile", "Tyre degradation", "Pit crews", "Reliability", "Weather"])
 
 with t1:
     qg = D.q("select * from marts.quali_gap_by_race where year = ? and gap_to_pole_pct < 3 order by round", (year,))
@@ -98,3 +98,57 @@ with t5:
     fig = go.Figure(go.Scatter(x=hist.year, y=hist.pct, mode="lines", line=dict(color=ui.F1_RED, width=2.5), fill="tozeroy", fillcolor="rgba(225,6,0,0.12)"))
     fig.update_layout(title="How reliable F1 has become: mechanical retirements per start, 1950–today", yaxis_title="% of starts")
     ui.show(fig, 300, key="sc_rel_hist")
+
+with t6:
+    rw = D.q("""select w.*, r.official_name, r.circuit_id from marts.race_weather w join staging.stg_races r using (race_key)
+                where w.year = ? order by w.round""", (year,))
+    if rw.empty:
+        ui.no_laps_note()
+    else:
+        st.markdown("""Conditions come from the official timing feed. A race counts as **wet** when at least 10% of its laps were run
+on intermediates or full wets; a few drops on the sensor are not enough.""")
+        fig = go.Figure()
+        fig.add_trace(go.Bar(x=rw["round"], y=rw.track_temp_c, name="Track", marker_color=np.where(rw.wet_race, ui.TYRE["WET"], "#E10600"),
+                             customdata=np.stack([rw.official_name, rw.air_temp_c.round(1), (rw.wet_tyre_share * 100).round(0)], axis=1),
+                             hovertemplate="R%{x} %{customdata[0]}<br>track %{y:.1f}°C · air %{customdata[1]}°C<br>%{customdata[2]}% of laps on wet tyres<extra></extra>"))
+        fig.add_trace(go.Scatter(x=rw["round"], y=rw.air_temp_c, name="Air", mode="lines+markers", line=dict(color="#F4F4F6", width=2)))
+        n_rounds = int(D.q("select max(round) n from staging.stg_races where year = ?", (year,)).n.iloc[0] or rw["round"].max())
+        fig.update_layout(title=f"{year}: track and air temperature per race (blue bars: wet races)", yaxis_title="°C",
+                          xaxis=dict(title="Round", dtick=1, range=[0.5, n_rounds + 0.5]),
+                          legend=dict(orientation="h", y=-0.2))
+        ui.show(fig, 380, key="wx_temps")
+
+        ts = D.q("select * from marts.team_temperature_sensitivity where year = ? order by gap_change_per_10c", (year,))
+        if ts.empty:
+            st.info("Not enough dry races with lap data this season to measure temperature sensitivity (6 per team needed).")
+        else:
+            tc = D.q("select team, any_value(team_color) c from raw.ff1_results where year = ? group by 1", (year,)).set_index("team").c.to_dict()
+            fig = go.Figure(go.Bar(y=ts.team, x=ts.gap_change_per_10c, orientation="h", marker_color=[tc.get(t, ui.MUTED) for t in ts.team],
+                                   text=[f"{v:+.2f}" for v in ts.gap_change_per_10c], textposition="outside",
+                                   customdata=np.stack([ts.races, ts.correlation.round(2), ts.min_track_c.round(0), ts.max_track_c.round(0)], axis=1),
+                                   hovertemplate="%{y}: %{x:+.2f} pts of race-pace gap per +10°C<br>%{customdata[0]} dry races, %{customdata[2]}–%{customdata[3]}°C"
+                                                 "<br>correlation %{customdata[1]}<extra></extra>"))
+            fig.update_layout(title="Which cars like it hot? Change in race-pace gap per +10°C of track temperature",
+                              xaxis_title="percentage points (negative = relatively faster when hot)", yaxis=dict(autorange="reversed"), showlegend=False)
+            ui.show(fig, max(320, 32 * len(ts) + 100), key="wx_temp_sens")
+            st.caption("Slope of each team's race-pace gap to the fastest car against track temperature, dry races only. "
+                       "A dozen races is a small sample: read it as a tendency, not a law.")
+
+    st.markdown("#### Rain masters (all seasons with lap data)")
+    wp = D.q("select * from marts.driver_wet_performance where wet_races >= ? order by wet_edge desc", (3,))
+    if wp.empty:
+        st.info("Not enough wet races with lap data yet. This fills in as the archive back to 2018 loads.")
+    else:
+        top = wp.head(20).iloc[::-1]
+        fig = go.Figure([
+            go.Bar(y=top.driver_name, x=top.wet_beat_rate * 100, orientation="h", name="Wet", marker_color=ui.TYRE["WET"]),
+            go.Bar(y=top.driver_name, x=top.dry_beat_rate * 100, orientation="h", name="Dry", marker_color=ui.MUTED)])
+        fig.update_layout(title="How often a driver finishes ahead of his teammate: wet vs dry races", barmode="group",
+                          xaxis=dict(title="% of races", range=[0, 100]), legend=dict(orientation="h", y=-0.12))
+        ui.show(fig, max(420, 34 * len(top) + 100), key="wx_wet")
+        st.dataframe(wp[["driver_name", "wet_races", "wet_beat_rate", "dry_beat_rate", "wet_edge", "wet_places_gained", "dry_places_gained"]]
+                     .rename(columns={"driver_name": "Driver", "wet_races": "Wet races", "wet_beat_rate": "Beat teammate (wet)",
+                                      "dry_beat_rate": "Beat teammate (dry)", "wet_edge": "Wet edge", "wet_places_gained": "Places gained (wet)",
+                                      "dry_places_gained": "Places gained (dry)"}),
+                     hide_index=True, use_container_width=True,
+                     column_config={c: st.column_config.NumberColumn(format="percent") for c in ["Beat teammate (wet)", "Beat teammate (dry)", "Wet edge"]})

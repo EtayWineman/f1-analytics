@@ -5,8 +5,8 @@ import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Ratings & predictions", "Teammate Elo · championship simulator · next-race forecast")
-t1, t2, t3 = st.tabs(["Driver ratings", "Title odds", "Next race forecast"])
+ui.page("Ratings & predictions", "Teammate Elo · championship simulator · next-race forecast · how accurate it is")
+t1, t2, t3, t4 = st.tabs(["Driver ratings", "Title odds", "Next race forecast", "Forecast scorecard"])
 
 with t1:
     st.markdown("""**How it works.** A driver is only ever measured against the one rival with identical equipment: his teammate.
@@ -77,13 +77,86 @@ with t3:
         st.info("No upcoming race on the calendar yet.")
     else:
         st.markdown(f"**{fc.race_slug.iloc[0].replace('-', ' ').title()} Grand Prix · {fc.race_date.iloc[0]:%d %B %Y}**")
-        st.markdown("""**How it works.** Each team's expected qualifying gap to pole blends its median gap over the last six races (70%)
-with its record at this circuit over the last four seasons (30%). Each driver then gets half of his recent median gap to his
-teammate. Line-ups come from the published entry list, so driver moves are included; new regulations or upgrades are not.""")
+        wt = D.q("select * from marts.forecast_weights").iloc[0]
+        cl = D.q("select cluster_name from marts.circuit_profiles where circuit_id = ?", (fc.circuit_id.iloc[0],))
+        ctype = cl.cluster_name.iloc[0] if not cl.empty else "this type"
+        parts = [f"its median gap over the last six races ({wt.w_form:.0%})"]
+        if wt.w_cluster > 0:
+            parts.append(f"its gap at **{ctype}** tracks this season and last ({wt.w_cluster:.0%})")
+        if wt.w_track > 0:
+            parts.append(f"its record at this circuit over the last four seasons ({wt.w_track:.0%})")
+        st.markdown(f"""**How it works.** Each team's expected qualifying gap to pole blends {", ".join(parts)}. Each driver then gets
+half of his recent median gap to his teammate. The weights were chosen by testing every combination on {int(wt.train_from)}–{int(wt.train_to)};
+history at the specific circuit did not improve the forecast once recent form and track type were in, so it gets {wt.w_track:.0%}.
+Line-ups come from the published entry list, so driver moves are included; new regulations or upgrades are not.
+See the **Forecast scorecard** tab for how accurate this has been.""")
         f = fc.iloc[::-1]
         fig = go.Figure(go.Bar(y=f.driver_name, x=f.pred_gap_pct, orientation="h", marker_color=f.color,
                                text=[f"P{p}  +{g:.2f}%" for p, g in zip(f.pred_position, f.pred_gap_pct)], textposition="outside",
-                               customdata=np.stack([f.constructor_name, f.recent_gap.round(2), f.track_gap.round(2), f.tm_gap.round(3)], axis=1),
-                               hovertemplate="%{y} · %{customdata[0]}<br>team recent %{customdata[1]}% · at this track %{customdata[2]}%<br>vs teammate %{customdata[3]}%<extra></extra>"))
+                               customdata=np.stack([f.constructor_name, f.recent_gap.round(2), f.cluster_gap.round(2), f.tm_gap.round(3)], axis=1),
+                               hovertemplate="%{y} · %{customdata[0]}<br>team recent %{customdata[1]}% · on this track type %{customdata[2]}%<br>vs teammate %{customdata[3]}%<extra></extra>"))
         fig.update_layout(title="Predicted gap to pole", xaxis_title="% of lap time", showlegend=False)
         ui.show(fig, max(460, 24 * len(f) + 80), key="fc_chart")
+
+with t4:
+    sc = D.q("select * from marts.forecast_scores")
+    wt = D.q("select * from marts.forecast_weights").iloc[0]
+    label = {"model": "The forecast", "form_only": "Recent form only", "last_race": "Repeat last race's order"}
+    colr = {"model": "#E10600", "form_only": "#3671C6", "last_race": ui.MUTED}
+    st.markdown(f"""**How it is tested.** For every Grand Prix since 2014 the forecast is rebuilt using only races before it, then compared with
+the real qualifying result. It is measured against two simpler rules: *recent form only* (the same model without the track-type term) and
+*repeat last race's order*. Weights were picked on {int(wt.train_from)}–{int(wt.train_to)}; the seasons after that are **out of sample**,
+the honest test.""")
+    oos = st.toggle(f"Out-of-sample seasons only ({int(wt.train_to) + 1} onwards)", value=True, key="fs_oos")
+    s = sc[sc.out_of_sample] if oos else sc
+    agg = s.groupby("model").agg(rho=("spearman", "mean"), mae=("mae_positions", "mean"), pole=("pole_hit", "mean"),
+                                 top3=("top3_hits", "mean"), races=("race_key", "nunique"))
+    m, b = agg.loc["model"], agg.loc["last_race"]
+    ui.kpis([(f"{m.rho:.2f}", f"Rank correlation with the real grid · baseline {b.rho:.2f}", "#E10600"),
+             (f"{m.mae:.1f}", f"Average places off per driver · baseline {b.mae:.1f}", None),
+             (f"{m.pole:.0%}", f"Pole-sitter called · baseline {b.pole:.0%}", None),
+             (f"{m.top3:.1f} / 3", f"Top-three drivers called · baseline {b.top3:.1f}", None),
+             (f"{int(m.races)}", "Races tested", None)])
+    st.write("")
+    c1, c2 = st.columns([1.3, 1])
+    with c1:
+        by = s.groupby(["year", "model"]).spearman.mean().reset_index()
+        fig = go.Figure()
+        for k in ["model", "form_only", "last_race"]:
+            g = by[by.model == k]
+            fig.add_trace(go.Scatter(x=g.year, y=g.spearman, name=label[k], mode="lines+markers",
+                                     line=dict(color=colr[k], width=3 if k == "model" else 2, dash="solid" if k == "model" else "dot")))
+        if not oos:
+            fig.add_vrect(x0=wt.train_from - 0.5, x1=wt.train_to + 0.5, fillcolor="#2E2E38", opacity=0.35, line_width=0,
+                          annotation_text="weights tuned here", annotation_position="top left")
+        fig.update_layout(title="Accuracy per season (rank correlation, 1 = perfect order)", yaxis=dict(range=[0, 1]),
+                          hovermode="x unified", legend=dict(orientation="h", y=-0.18))
+        ui.show(fig, 420, key="fs_season")
+    with c2:
+        st.markdown("**Reading it honestly**")
+        diff = agg.loc["model", "rho"] - agg.loc["form_only", "rho"]
+        per = s[s.model == "model"].groupby("year").spearman.mean()
+        verdict = " — a small but real edge" if diff > 0.01 else " — within noise, so nearly all of the skill is recent form"
+        st.markdown(f"""- The forecast beats simply repeating the last grid by **{agg.loc['model', 'rho'] - b.rho:+.2f}** in rank correlation
+and calls the pole-sitter {m.pole:.0%} of the time against {b.pole:.0%}.
+- Track type adds **{diff:+.3f}** over recent form alone{verdict}.
+- History at the exact circuit was tested and dropped: it did not help once form and track type were known.
+- Hardest season to call: **{int(per.idxmin())}** ({per.min():.2f}); easiest: **{int(per.idxmax())}** ({per.max():.2f}).""")
+    yrs = sorted(s.year.unique(), reverse=True)
+    c1, c2 = st.columns([1, 3])
+    y = c1.selectbox("Season", yrs, key="fs_year")
+    rr = D.q("""select b.round, r.official_name from marts.forecast_backtest b join staging.stg_races r using (race_key)
+                where b.year = ? group by all order by round""", (y,))
+    rd = c2.selectbox("Race", rr["round"].tolist()[::-1], format_func=lambda r: f"R{r} · {rr.set_index('round').loc[r, 'official_name']}", key="fs_round")
+    det = D.q("""select b.*, d.abbreviation code, d.name, c.color from marts.forecast_backtest b
+                 left join staging.stg_drivers d using (driver_id) left join staging.stg_constructors c using (constructor_id)
+                 where b.year = ? and b.round = ?""", (y, rd))
+    one = sc[(sc.year == y) & (sc["round"] == rd) & (sc.model == "model")]
+    n = int(det.actual_position.max())
+    fig = go.Figure(go.Scatter(x=det.pred_position, y=det.actual_position, mode="markers+text", text=det.code, textposition="middle right",
+                               marker=dict(size=12, color=det.color.fillna(ui.MUTED)), customdata=det.name,
+                               hovertemplate="%{customdata}: predicted P%{x}, qualified P%{y}<extra></extra>"))
+    fig.add_trace(go.Scatter(x=[1, n], y=[1, n], mode="lines", line=dict(color=ui.MUTED, dash="dot"), hoverinfo="skip"))
+    title = f"Predicted vs actual qualifying · rank correlation {one.spearman.iloc[0]:.2f}" if not one.empty else "Predicted vs actual qualifying"
+    fig.update_layout(title=title, xaxis=dict(title="Predicted position", dtick=2), yaxis=dict(title="Qualified", autorange="reversed", dtick=2), showlegend=False)
+    ui.show(fig, 480, key="fs_race")

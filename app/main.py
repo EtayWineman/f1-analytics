@@ -16,6 +16,7 @@ nav = st.navigation({
         st.Page("views/drivers.py", title="Drivers", icon="👤", url_path="drivers"),
         st.Page("views/teams.py", title="Teams", icon="🏎️", url_path="teams"),
         st.Page("views/race.py", title="Race explorer", icon="🏁", url_path="race"),
+        st.Page("views/circuits.py", title="Circuits", icon="🗺️", url_path="circuits"),
     ],
     "Analysis": [
         st.Page("views/ratings.py", title="Ratings & predictions", icon="📈", url_path="ratings"),

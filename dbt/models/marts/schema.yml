@@ -34,3 +34,23 @@ models:
   - name: race_pace
   - name: stint_degradation
   - name: team_speed_profile
+  - name: practice_long_runs
+    description: Practice runs of 5+ representative laps on one tyre set (FastF1 era).
+    tests:
+      - dbt_utils_unique_combo: {arguments: {columns: [race_key, session, driver, stint]}}
+    columns:
+      - {name: laps, tests: [not_null]}
+  - name: long_run_vs_race
+    description: Each driver's best practice long run next to his race pace.
+    tests:
+      - dbt_utils_unique_combo: {arguments: {columns: [race_key, driver]}}
+  - name: race_weather
+    description: Conditions per Grand Prix and a wet-race flag (FastF1 era).
+    columns:
+      - {name: race_key, tests: [unique, not_null]}
+  - name: driver_wet_performance
+    columns:
+      - {name: driver_id, tests: [unique, not_null]}
+  - name: team_temperature_sensitivity
+    tests:
+      - dbt_utils_unique_combo: {arguments: {columns: [year, team]}}

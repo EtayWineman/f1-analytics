@@ -242,6 +242,34 @@ with tabs[5]:
             fig.add_trace(go.Scatter(x=sessions, y=s.position, name=d, mode="lines+markers", line=dict(color=cols.get(d), width=2.2)))
         fig.update_layout(title="The weekend for the top ten finishers", yaxis=dict(autorange="reversed", title="Position", dtick=2), hovermode="x unified")
         ui.show(fig, 420, key="weekend")
+    lr = D.q("select * from marts.long_run_vs_race where race_key = ? order by lr_gap_pct", (rk,)) if laps_ok or D.has_laps(year) else None
+    st.markdown("**Did practice tell the truth?** Long-run pace in practice next to real race pace")
+    if lr is None or lr.empty:
+        st.caption("No practice long runs for this race (lap data starts in 2018; practice laps load after race sessions).")
+    else:
+        tc = D.q("select driver, any_value(team_color) c from raw.ff1_results where year = ? and round = ? group by 1", (year, rnd)).set_index("driver").c.to_dict()
+        both = lr.dropna(subset=["race_gap_pct"]).query("race_representative")
+        c1, c2 = st.columns([1.2, 1])
+        with c1:
+            fig = go.Figure(go.Bar(y=lr.driver[::-1], x=lr.lr_gap_pct[::-1], orientation="h", marker_color=[tc.get(d, ui.MUTED) for d in lr.driver[::-1]],
+                                   text=[f"+{v:.2f}%  {n} laps {c[0]}" for v, n, c in zip(lr.lr_gap_pct[::-1], lr.lr_laps[::-1], lr.lr_compound[::-1])],
+                                   textposition="outside",
+                                   customdata=np.stack([lr.lr_session[::-1], lr.lr_med_s[::-1].map(ui.fmt_lap), lr.lr_deg[::-1].round(3)], axis=1),
+                                   hovertemplate="%{y} · %{customdata[0]}<br>median %{customdata[1]} · deg %{customdata[2]} s/lap<extra></extra>"))
+            fig.update_layout(title="Longest practice run: gap to the best", xaxis_title="% slower", showlegend=False)
+            ui.show(fig, max(380, 22 * len(lr) + 90), key="lr_bar")
+        with c2:
+            if len(both) >= 4:
+                rho = both[["lr_rank", "race_rank"]].rank().corr(method="pearson").iloc[0, 1]
+                fig = go.Figure(go.Scatter(x=both.lr_gap_pct, y=both.race_gap_pct, mode="markers+text", text=both.driver, textposition="top center",
+                                           marker=dict(size=11, color=[tc.get(d, ui.MUTED) for d in both.driver])))
+                m = float(max(both.lr_gap_pct.max(), both.race_gap_pct.max())) * 1.05
+                fig.add_trace(go.Scatter(x=[0, m], y=[0, m], mode="lines", line=dict(color=ui.MUTED, dash="dot"), hoverinfo="skip"))
+                fig.update_layout(title=f"Practice vs race (rank correlation {rho:.2f})", xaxis_title="Long-run gap %", yaxis_title="Race-pace gap %", showlegend=False)
+                ui.show(fig, max(380, 22 * len(lr) + 90), key="lr_scatter")
+                st.caption("On the dotted line, Friday's long run predicted the race exactly. Fuel loads and engine modes in practice are unknown, so read it as an indicator.")
+            else:
+                st.caption("Race pace is needed for at least four of these drivers to compare.")
     ps = D.q("select d.name driver, c.name team, c.color, p.lap, p.pit_lane_s from staging.stg_pit_stops p left join staging.stg_drivers d using (driver_id) "
              "left join staging.stg_constructors c using (constructor_id) where p.race_key = ? order by pit_lane_s", (rk,))
     if not ps.empty:
