@@ -2,7 +2,7 @@ name: Refresh data
 
 on:
   schedule:
-    - cron: "17 4 * * *"     # daily: picks up F1DB updates and keeps the FastF1 backfill moving
+    - cron: "17 4 * * *"     # daily: picks up F1DB updates and keeps the lap-data backfill moving
     - cron: "47 21 * * 0"    # Sunday evening, after the Grand Prix
     - cron: "47 21 * * 6"    # Saturday evening, after qualifying / sprint
   workflow_dispatch:
@@ -10,8 +10,13 @@ on:
       max_sessions:
         description: "Max FastF1 sessions to download this run"
         default: "80"
+      source:
+        description: "Lap data source (auto = FastF1 if the F1 TV secrets are set, else OpenF1)"
+        type: choice
+        options: [auto, fastf1, openf1]
+        default: auto
       skip_fastf1:
-        description: "Skip FastF1 (F1DB only)"
+        description: "Skip lap data (F1DB only)"
         type: boolean
         default: false
 
@@ -29,6 +34,9 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       F1_OFFLINE: "1"
+      # Optional: an F1 TV Access account lets FastF1 read F1 live timing (2018+). Without it, OpenF1 (2023+) is used.
+      F1_USERNAME: ${{ secrets.F1_USERNAME }}
+      F1_PASSWORD: ${{ secrets.F1_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -55,7 +63,7 @@ jobs:
           if [ "${{ inputs.skip_fastf1 }}" = "true" ]; then
             python pipeline/run.py --skip-fastf1
           else
-            python pipeline/run.py --max-sessions "${{ inputs.max_sessions || '80' }}" --budget-min 45
+            python pipeline/run.py --max-sessions "${{ inputs.max_sessions || '80' }}" --budget-min 45 --source "${{ inputs.source || 'auto' }}"
           fi
 
       - name: Smoke-test the app against the new warehouse

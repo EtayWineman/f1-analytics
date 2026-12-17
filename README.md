@@ -2,7 +2,7 @@
 
 Every Formula 1 season since 1950 in one app, updated automatically after each session. You can look up any driver or team, put up to four of them side by side, take apart any race weekend down to the telemetry, and follow live title odds and next-race forecasts.
 
-**Stack:** Python end to end. FastF1 + F1DB → Parquet lake → DuckDB → dbt → Streamlit + Plotly, refreshed by GitHub Actions.
+**Stack:** Python end to end. F1DB + FastF1/OpenF1 → Parquet lake → DuckDB → dbt → Streamlit + Plotly, refreshed by GitHub Actions.
 
 ![CI](https://github.com/EtayWineman/f1-analytics/actions/workflows/ci.yml/badge.svg)
 ![Refresh data](https://github.com/EtayWineman/f1-analytics/actions/workflows/refresh.yml/badge.svg)
@@ -19,7 +19,18 @@ Every Formula 1 season since 1950 in one app, updated automatically after each s
 | **Ratings & predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast, and a scorecard of how accurate that forecast has been |
 | **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability, weather (which cars like heat, who is strongest in the wet) |
 
-Lap-level data (laps, stints, practice long runs, telemetry, weather) starts in 2018, which is where the F1 live-timing archive starts. Everything else goes back to 1950.
+Lap-level data (laps, stints, practice long runs, telemetry, weather) comes from the official timing feed. Everything else goes back to 1950.
+
+### Lap data: FastF1 or OpenF1
+
+Since October 2026, Formula 1's live-timing archive, which FastF1 reads, needs an **F1 TV Access** login. The pipeline handles both cases:
+
+| | Coverage | Needs |
+|---|---|---|
+| **FastF1** | 2018 onwards | Repository secrets `F1_USERNAME` and `F1_PASSWORD` (an F1 TV Access account or higher) |
+| **OpenF1** (default without the secrets) | 2023 onwards | Nothing; free for historical data, 30 requests/minute |
+
+Both write the same tables, so the app does not care which one ran. If you add the secrets later, the next runs backfill 2018–2022 with FastF1 and skip what OpenF1 already loaded.
 
 ## Architecture
 
@@ -29,7 +40,7 @@ F1DB (git, YAML) ──┐                        ┌─ staging (views) ─┐
 FastF1 (live timing)┘   incremental per session                   models + data tests       ratings · title odds · forecast
 ```
 
-* **Ingest.** `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid (qualifying and race), plus practice laps for long-run analysis.
+* **Ingest.** `pipeline/ingest_openf1.py` is the OpenF1 equivalent of the FastF1 ingester: it rebuilds per-lap track status from race-control messages, race positions from lap end times, and telemetry distance by integrating speed. `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid (qualifying and race), plus practice laps for long-run analysis.
 * **Warehouse.** `pipeline/load_warehouse.py` rebuilds `data/f1.duckdb` from the lake on every run, so builds are deterministic.
 * **Transform.** dbt models in `dbt/models`: staging cleans and types the sources; marts hold teammate head-to-heads, career and season aggregates, quali gaps, race pace, fuel-corrected stint degradation, pit-crew deltas and reliability by engine. Data tests guard keys and invariants (for example, the champion always has the most points), and dbt unit tests pin the trickier logic (long-run detection, the wet-race rule) to hand-made inputs.
 * **Models.** `pipeline/analytics.py` writes:

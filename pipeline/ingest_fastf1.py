@@ -152,8 +152,11 @@ def run(max_sessions: int, years: list[int] | None, budget_min: float) -> dict:
     prio = {s: i for i, s in enumerate(FASTF1_SESSIONS)}
     # newest weekend first (the latest race always gets in); within a weekend Q/S/R before practice
     todo = sorted(pending(now, years), key=lambda x: (-x[0], -x[1], prio[x[2]]))
-    t0, rows, done = time.time(), [], 0
+    t0, rows, done, streak = time.time(), [], 0, 0
     for year, rnd, s, name in todo[:max_sessions]:
+        if streak >= 3:
+            log.warning("3 sessions in a row failed: stopping (F1 live timing needs an F1 TV login since Oct 2026)")
+            break
         if (time.time() - t0) / 60 > budget_min:
             log.info("time budget reached")
             break
@@ -163,17 +166,21 @@ def run(max_sessions: int, years: list[int] | None, budget_min: float) -> dict:
             practice = s.startswith("FP")
             ses.load(laps=True, telemetry=not practice, weather=True, messages=False)
             laps = laps_table(ses, key)
+            if laps.empty:
+                raise RuntimeError("no laps returned (not published yet, or no F1 TV login)")
             save("laps", laps, key)
             if not practice:
                 save("results", results_table(ses, key), key)
             save("weather", weather_table(ses, key), key)
             if s in ("Q", "R"):
                 save("telemetry", telemetry_table(ses, key), key)
-            rows.append({**key, "status": "ok", "loaded_at": datetime.now(timezone.utc).isoformat(), "laps": len(laps)})
+            rows.append({**key, "status": "ok", "loaded_at": datetime.now(timezone.utc).isoformat(), "laps": len(laps), "source": "fastf1"})
             done += 1
+            streak = 0
             log.info("loaded %s %s %s (%s): %d laps", year, rnd, s, name, len(laps))
         except Exception as e:
-            rows.append({**key, "status": f"error: {type(e).__name__}: {e}"[:300], "loaded_at": datetime.now(timezone.utc).isoformat(), "laps": 0})
+            rows.append({**key, "status": f"error: {type(e).__name__}: {e}"[:300], "loaded_at": datetime.now(timezone.utc).isoformat(), "laps": 0, "source": "fastf1"})
+            streak += 1
             log.warning("failed %s %s %s: %s", year, rnd, s, e)
     if rows:
         m = manifest()

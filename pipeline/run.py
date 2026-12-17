@@ -2,7 +2,10 @@
 
     python pipeline/run.py                     # everything, FastF1 incremental (default 40 sessions)
     python pipeline/run.py --skip-fastf1       # F1DB only (fast; what CI uses)
-    python pipeline/run.py --max-sessions 150  # bigger FastF1 batch (backfill)
+    python pipeline/run.py --max-sessions 150  # bigger lap-data batch (backfill)
+
+Lap data source (--source auto): FastF1 when F1_USERNAME / F1_PASSWORD are set (an F1 TV Access account, needed
+for F1 live timing since October 2026; covers 2018+), otherwise OpenF1 (free, 2023+).
 """
 from __future__ import annotations
 
@@ -48,15 +51,23 @@ def main():
     ap.add_argument("--skip-fastf1", action="store_true")
     ap.add_argument("--max-sessions", type=int, default=40)
     ap.add_argument("--budget-min", type=float, default=50)
+    ap.add_argument("--source", choices=["auto", "fastf1", "openf1"], default="auto")
     a = ap.parse_args()
     report = {"started_at": datetime.now(timezone.utc).isoformat(), "steps": []}
     step("ingest F1DB", ingest_f1db.run, report)
     if not a.skip_fastf1:
-        import ingest_fastf1
         import logging
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-        logging.getLogger("fastf1").setLevel(logging.WARNING)
-        step("ingest FastF1", lambda: ingest_fastf1.run(a.max_sessions, None, a.budget_min), report)
+        logging.getLogger("fastf1").setLevel(logging.ERROR)
+        source = a.source
+        if source == "auto":
+            source = "fastf1" if os.environ.get("F1_USERNAME") and os.environ.get("F1_PASSWORD") else "openf1"
+        if source == "fastf1":
+            import ingest_fastf1
+            step("ingest lap data (FastF1)", lambda: ingest_fastf1.run(a.max_sessions, None, a.budget_min), report)
+        else:
+            import ingest_openf1
+            step("ingest lap data (OpenF1)", lambda: ingest_openf1.run(a.max_sessions, None, a.budget_min), report)
     if WAREHOUSE.exists():
         WAREHOUSE.unlink()                       # rebuilt from the lake every run: deterministic and cheap
     step("load warehouse", lambda: {"tables": len(load_warehouse.run())}, report)
