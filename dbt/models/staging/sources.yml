@@ -1,0 +1,32 @@
+version: 2
+sources:
+  - name: raw
+    schema: raw
+    description: Tables loaded as-is from the lake by pipeline/load_warehouse.py
+    tables:
+      - {name: f1db_races}
+      - {name: f1db_race_results}
+      - {name: f1db_sprint_race_results}
+      - {name: f1db_qualifying_results}
+      - {name: f1db_starting_grid_positions}
+      - {name: f1db_pit_stops}
+      - {name: f1db_fastest_laps}
+      - {name: f1db_driver_standings}
+      - {name: f1db_constructor_standings}
+      - {name: f1db_season_driver_standings}
+      - {name: f1db_season_constructor_standings}
+      - {name: f1db_drivers}
+      - {name: f1db_constructors}
+      - {name: f1db_circuits}
+      - {name: f1db_grands_prix}
+      - {name: f1db_countries}
+      - {name: f1db_engine_manufacturers}
+      - {name: f1db_free_practice_1_results}
+      - {name: f1db_free_practice_2_results}
+      - {name: f1db_free_practice_3_results}
+      - {name: f1db_free_practice_4_results}
+      - {name: ff1_laps}
+      - {name: ff1_results}
+      - {name: ff1_weather}
+      - {name: ff1_telemetry}
+      - {name: pipeline_meta}

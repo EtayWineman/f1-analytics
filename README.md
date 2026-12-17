@@ -1,0 +1,91 @@
+# F1 Analytics
+
+Every Formula 1 season since 1950 in one app, updated automatically after each session. You can look up any driver or team, put up to four of them side by side, take apart any race weekend down to the telemetry, and follow live title odds and next-race forecasts.
+
+**Stack:** Python end to end. FastF1 + F1DB → Parquet lake → DuckDB → dbt → Streamlit + Plotly, refreshed by GitHub Actions.
+
+![CI](https://github.com/EtayWineman/f1-analytics/actions/workflows/ci.yml/badge.svg)
+![Refresh data](https://github.com/EtayWineman/f1-analytics/actions/workflows/refresh.yml/badge.svg)
+
+## What's in the app
+
+| Page | What it answers |
+|---|---|
+| **Season** | Standings and how they moved through the year, title odds, the latest podium, next-race forecast |
+| **Drivers** | Career, teammate head-to-heads, season detail and rating history; **compare** 2–4 drivers, aligned by season or by career year |
+| **Teams** | History, season detail, reliability and pit crew, driver line-ups; **compare** teams across any span of seasons |
+| **Race explorer** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tyre degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle) |
+| **Ratings & predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast |
+| **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability |
+
+Lap-level data (laps, stints, telemetry, weather) starts in 2018, which is where the F1 live-timing archive starts. Everything else goes back to 1950.
+
+## Architecture
+
+```
+F1DB (git, YAML) ──┐                        ┌─ staging (views) ─┐
+                   ├─► data/lake/*.parquet ─► DuckDB raw schema ─► dbt ─► marts (tables) ─► pipeline/analytics.py ─► Streamlit
+FastF1 (live timing)┘   incremental per session                   models + data tests       ratings · title odds · forecast
+```
+
+* **Ingest.** `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid.
+* **Warehouse.** `pipeline/load_warehouse.py` rebuilds `data/f1.duckdb` from the lake on every run, so builds are deterministic.
+* **Transform.** dbt models in `dbt/models`: staging cleans and types the sources; marts hold teammate head-to-heads, career and season aggregates, quali gaps, race pace, fuel-corrected stint degradation, pit-crew deltas and reliability by engine. Data tests guard keys and invariants (for example, the champion always has the most points).
+* **Models.** `pipeline/analytics.py` writes:
+  * **Driver ratings.** Elo computed only from teammate comparisons (qualifying and race), because a teammate is the one rival with the same car. Mechanical retirements are excluded. Shared teammates chain every era onto one scale.
+  * **Title odds.** Plackett–Luce Monte Carlo over the remaining rounds (4,000 seasons), using recent form shrunk towards the field. Recomputed after every round since 2014.
+  * **Next-race forecast.** Each team's expected qualifying gap: 70% from its recent form and 30% from its record at this track, then split between its two drivers by their head-to-head.
+* **App.** `app/` is a multipage Streamlit app. It reads the warehouse read-only and caches each query for an hour.
+
+## How the data stays fresh
+
+`.github/workflows/refresh.yml` runs daily and again on Saturday and Sunday evenings (after qualifying/sprint and after the race). Each run:
+
+1. restores the FastF1 lake from the `data-latest` release,
+2. runs `python pipeline/run.py` (ingest → load → `dbt build` → models),
+3. smoke-tests every page against the new warehouse,
+4. uploads `f1.duckdb`, `build_report.json` and the lake tarball to the `data-latest` release.
+
+The deployed app downloads `f1.duckdb` from that release and checks for a newer one every hour, so no redeploy is needed. The first runs work through the FastF1 backfill from 2018 (about 60 sessions per run). To speed it up, start **Actions → Refresh data → Run workflow** with a larger `max_sessions`.
+
+## Run it locally
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-pipeline.txt
+
+python pipeline/run.py --skip-fastf1        # F1DB only, about 1 minute
+python pipeline/run.py --max-sessions 20    # add the 20 most recent FastF1 sessions
+
+F1_OFFLINE=1 streamlit run app/main.py      # use the local warehouse instead of downloading
+pytest -q tests                             # every page and both compare modes
+```
+
+| Environment variable | Default | Meaning |
+|---|---|---|
+| `F1_DATA_DIR` | `./data` | Lake, caches and warehouse |
+| `F1_DATA_URL` | the `data-latest` release asset | Where the app downloads the warehouse from |
+| `F1_OFFLINE` | unset | `1` = never download; use the local `data/f1.duckdb` |
+
+## Deploy (Streamlit Community Cloud)
+
+1. Run **Refresh data** once so the `data-latest` release exists.
+2. On share.streamlit.io, choose **New app**, pick this repository, set the branch to `main` and the main file to `app/main.py`.
+3. Deploy. The app installs `requirements.txt` (app dependencies only) and downloads the warehouse when it starts.
+
+## Repository layout
+
+```
+app/            Streamlit app: main.py, views/ (one file per page), lib/ (data access, UI kit), static/ (fonts)
+pipeline/       ingest_f1db.py, ingest_fastf1.py, load_warehouse.py, analytics.py, run.py, config.py
+dbt/            models/staging, models/marts, macros, seeds (team colours), tests
+tests/          Streamlit AppTest smoke tests
+.github/        ci.yml (build + tests on every push), refresh.yml (scheduled data refresh + release)
+```
+
+## Data and credits
+
+* [F1DB](https://github.com/f1db/f1db): results, qualifying, standings, pit stops, entrants and circuits since 1950 (CC BY 4.0).
+* [FastF1](https://github.com/theOehrly/Fast-F1): laps, tyres, weather and telemetry from the official live-timing feed.
+
+This is an unofficial project, not affiliated with Formula 1, the FIA or any team. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V.

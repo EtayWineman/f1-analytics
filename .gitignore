@@ -1,0 +1,17 @@
+# data is rebuilt by the pipeline and published as a GitHub release asset
+data/
+# dbt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
+logs/
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# streamlit secrets
+.streamlit/secrets.toml
+.DS_Store

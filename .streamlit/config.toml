@@ -1,0 +1,33 @@
+[server]
+enableStaticServing = true
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#E10600"
+backgroundColor = "#15151E"
+secondaryBackgroundColor = "#1F1F27"
+textColor = "#F4F4F6"
+borderColor = "#2E2E38"
+font = "Titillium Web, sans-serif"
+headingFont = "Titillium Web, sans-serif"
+baseRadius = "0.6rem"
+showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "Titillium Web"
+url = "app/static/TitilliumWeb-Regular.ttf"
+weight = 400
+
+[[theme.fontFaces]]
+family = "Titillium Web"
+url = "app/static/TitilliumWeb-SemiBold.ttf"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Titillium Web"
+url = "app/static/TitilliumWeb-Bold.ttf"
+weight = 700

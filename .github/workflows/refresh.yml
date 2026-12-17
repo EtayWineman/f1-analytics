@@ -1,0 +1,78 @@
+name: Refresh data
+
+on:
+  schedule:
+    - cron: "17 4 * * *"     # daily: picks up F1DB updates and keeps the FastF1 backfill moving
+    - cron: "47 21 * * 0"    # Sunday evening, after the Grand Prix
+    - cron: "47 21 * * 6"    # Saturday evening, after qualifying / sprint
+  workflow_dispatch:
+    inputs:
+      max_sessions:
+        description: "Max FastF1 sessions to download this run"
+        default: "60"
+      skip_fastf1:
+        description: "Skip FastF1 (F1DB only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      GH_TOKEN: ${{ github.token }}
+      F1_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-pipeline.txt
+
+      - run: pip install -r requirements-pipeline.txt
+
+      - name: Restore the FastF1 lake from the last release
+        run: |
+          mkdir -p data
+          if gh release download data-latest -p lake-fastf1.tar.gz -D /tmp; then
+            tar -xzf /tmp/lake-fastf1.tar.gz -C data
+            echo "restored $(ls data/lake/fastf1/laps 2>/dev/null | wc -l) sessions"
+          else
+            echo "no previous lake: starting the backfill"
+          fi
+
+      - name: Run pipeline
+        run: |
+          if [ "${{ inputs.skip_fastf1 }}" = "true" ]; then
+            python pipeline/run.py --skip-fastf1
+          else
+            python pipeline/run.py --max-sessions "${{ inputs.max_sessions || '60' }}" --budget-min 45
+          fi
+
+      - name: Smoke-test the app against the new warehouse
+        run: pytest -q tests
+
+      - name: Publish to the data-latest release
+        run: |
+          tar -czf /tmp/lake-fastf1.tar.gz -C data lake/fastf1 2>/dev/null || tar -czf /tmp/lake-fastf1.tar.gz -T /dev/null
+          gh release view data-latest >/dev/null 2>&1 || \
+            gh release create data-latest --title "Latest data" --latest=false \
+              --notes "Rebuilt automatically by the Refresh data workflow. The app downloads f1.duckdb from here."
+          gh release upload data-latest data/f1.duckdb data/build_report.json /tmp/lake-fastf1.tar.gz --clobber
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("data/build_report.json"))
+          print(f"### Data refreshed\nWarehouse {r['warehouse_mb']} MB, finished {r['finished_at'][:16]} UTC\n")
+          print("| step | seconds | result |\n|---|---|---|")
+          for s in r["steps"]:
+              print(f"| {s['step']} | {s['seconds']} | {json.dumps(s['result'], default=str)[:160]} |")
+          PY

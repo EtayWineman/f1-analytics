@@ -1,0 +1,6 @@
+# Web app (this is what Streamlit Community Cloud installs)
+streamlit>=1.68,<2
+plotly>=7.2,<8
+duckdb>=2.0,<3
+pandas>=3.0,<4
+numpy>=2.3,<3

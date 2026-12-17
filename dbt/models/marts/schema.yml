@@ -1,0 +1,36 @@
+version: 2
+models:
+  - name: fct_results
+    description: One row per driver per Grand Prix ('R') or sprint ('S'), 1950 onwards.
+    columns:
+      - {name: race_key, tests: [not_null]}
+      - {name: driver_id, tests: [not_null]}
+      - {name: session, tests: [{accepted_values: {arguments: {values: ['R', 'S']}}}]}
+  - name: driver_season
+    description: Season summary per driver, with teammate head-to-heads and championship result.
+    tests:
+      - dbt_utils_unique_combo: {arguments: {columns: [year, driver_id]}}
+    columns:
+      - {name: driver_id, tests: [not_null]}
+      - {name: starts, tests: [not_null]}
+  - name: driver_career
+    columns:
+      - {name: driver_id, tests: [unique, not_null]}
+  - name: constructor_season
+    tests:
+      - dbt_utils_unique_combo: {arguments: {columns: [year, constructor_id]}}
+  - name: constructor_career
+    columns:
+      - {name: constructor_id, tests: [unique, not_null]}
+  - name: teammate_h2h
+    description: Driver vs teammate at every Grand Prix, both directions.
+  - name: quali_gap_by_race
+    description: Best car of each team vs pole, deepest session reached.
+  - name: standings_progress
+    columns:
+      - {name: kind, tests: [{accepted_values: {arguments: {values: ['driver', 'constructor']}}}]}
+  - name: reliability_by_engine
+  - name: pit_crew_season
+  - name: race_pace
+  - name: stint_degradation
+  - name: team_speed_profile

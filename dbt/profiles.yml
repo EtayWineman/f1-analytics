@@ -1,0 +1,7 @@
+f1:
+  target: prod
+  outputs:
+    prod:
+      type: duckdb
+      path: "{{ env_var('F1_WAREHOUSE', '../data/f1.duckdb') }}"
+      threads: 2
