@@ -53,14 +53,14 @@ FastF1 (live timing)┘   incremental per session                   models + dat
 
 ## How the data stays fresh
 
-`.github/workflows/refresh.yml` runs daily and again on Saturday and Sunday evenings (after qualifying/sprint and after the race). Each run:
+`.github/workflows/refresh.yml` runs every four hours and again on Saturday and Sunday evenings (after qualifying/sprint and after the race). Each run:
 
 1. restores the FastF1 lake from the `data-latest` release,
 2. runs `python pipeline/run.py` (ingest → load → `dbt build` → models),
 3. smoke-tests every page against the new warehouse,
 4. uploads `f1.duckdb`, `build_report.json` and the lake tarball to the `data-latest` release.
 
-The deployed app downloads `f1.duckdb` from that release and checks for a newer one every hour, so no redeploy is needed. The first runs work through the FastF1 backfill from 2018 (about 80 sessions per run, newest first). To speed it up, start **Actions → Refresh data → Run workflow** with a larger `max_sessions`.
+The deployed app downloads `f1.duckdb` from that release and checks for a newer one every hour, so no redeploy is needed. The first runs work through the lap-data backfill, newest first, about 45 minutes of downloading per run. With OpenF1 (2023 onwards) that takes roughly two to three days of scheduled runs.
 
 ## Run it locally
 

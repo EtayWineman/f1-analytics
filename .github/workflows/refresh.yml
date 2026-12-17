@@ -2,7 +2,7 @@ name: Refresh data
 
 on:
   schedule:
-    - cron: "17 4 * * *"     # daily: picks up F1DB updates and keeps the lap-data backfill moving
+    - cron: "17 */4 * * *"   # every 4 hours: F1DB updates, and keeps the lap-data backfill moving (quick when nothing is new)
     - cron: "47 21 * * 0"    # Sunday evening, after the Grand Prix
     - cron: "47 21 * * 6"    # Saturday evening, after qualifying / sprint
   workflow_dispatch:
