@@ -21,5 +21,11 @@ jobs:
       - run: pip install -r requirements-pipeline.txt
       - name: Build the warehouse from F1DB (models + data tests)
         run: python pipeline/run.py --skip-fastf1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: 3D Lab build is up to date
+        working-directory: app/components/lab3d
+        run: npm ci && npm run build && git diff --exit-code -- dist
       - name: App smoke tests (every page)
         run: pytest -q tests

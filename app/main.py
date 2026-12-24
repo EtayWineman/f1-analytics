@@ -13,6 +13,7 @@ st.markdown(ui.CSS, unsafe_allow_html=True)
 nav = st.navigation({
     "Overview": [st.Page("views/season.py", title="Season", icon="🏆", default=True, url_path="season")],
     "Explore": [
+        st.Page("views/lab.py", title="3D Lab", icon="🧊", url_path="lab"),
         st.Page("views/drivers.py", title="Drivers", icon="👤", url_path="drivers"),
         st.Page("views/teams.py", title="Teams", icon="🏎️", url_path="teams"),
         st.Page("views/race.py", title="Race explorer", icon="🏁", url_path="race"),

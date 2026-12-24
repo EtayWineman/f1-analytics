@@ -1,11 +1,16 @@
 """Smoke tests: every page renders without exceptions, including compare modes and older seasons."""
 import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
 os.environ.setdefault("F1_OFFLINE", "1")
 APP = "../app/main.py"
-PAGES = ["views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
+PAGES = ["views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
 
 
 def run(page, setup=None):
@@ -91,3 +96,31 @@ def test_forecast_scorecard():
         at.run()
         at.selectbox(key="fs_year").set_value(2015)
     run("views/ratings.py", s)
+
+
+def test_lab_resample_covers_the_whole_lap():
+    """The feed's samples start and end inside the lap: the resampled lap must run from 0 to the official time."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+    from lib import lab
+    lap, v, t0 = 80.0, 216.0, 0.2                                    # 60 m/s for 80 s = 4,800 m
+    d = np.arange(0, 4770, 10.0)
+    g = pd.DataFrame({"distance_m": d, "time_s": t0 + d / 60, "lap_time_s": lap, "speed": v, "throttle": 100.0, "rpm": 11000.0,
+                      "brake": False, "gear": 8, "drs": False, "x": d, "y": 0.0})
+    r = lab.resample(g, 4800)
+    assert r["t"][0] == 0 and r["t"][-1] == lap
+    assert np.allclose(r["t"], np.linspace(0, lap, lab.N), atol=0.02)
+    assert lab.resample(g[g.distance_m < 3000].assign(lap_time_s=50.2), 4800) is None      # a trace that lost part of the lap
+
+
+def test_lab_sector_anchoring():
+    """After anchoring, every driver reaches the shared sector lines exactly at his official times."""
+    from lib import lab
+    f = np.linspace(0, 1, lab.N)
+    laps, sectors = {}, {}
+    for i in range(6):
+        total, shift = 80 + i * 0.1, (i - 3) * 0.04
+        laps[str(i)] = (total, {"t": f * total + shift * np.sin(np.pi * f)})
+        sectors[str(i)] = np.array([0.3, 0.4, 0.3]) * total
+    lab.anchor_sectors(laps, sectors)
+    hit = [np.interp(sectors[c][0], laps[c][1]["t"], f) for c in laps]
+    assert np.ptp(hit) < 5e-4 and all((np.diff(laps[c][1]["t"]) >= 0).all() for c in laps)

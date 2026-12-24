@@ -34,6 +34,8 @@ FastF1 (2018+)    ─┘                      └─ Python models: ratings, tit
 * **Tyre degradation:** slope of lap time against tyre age within a stint, after adding back about 0.03 s per lap of fuel burn.
 * **Practice long run:** 5+ laps on one set of tyres in FP1–FP3, excluding push laps (within 2% of the session best),
   cool-down laps and laps over 1.5 s off the run's median.
+* **3D Lab:** each driver's fastest lap of the session, pinned to the official lap and sector times. Gaps between the sector lines are
+  estimates (compared with the speed trace, they agree to about a tenth of a second per section). The 3D car is a generic 2026-size model, not any team's design.
 * **Wet race:** at least 10% of race laps run on intermediate or full wet tyres.
 * **Track type:** k-means groups of circuits by pole speed relative to that season's calendar, corners per km and
   street/permanent, using each circuit's last eight Grands Prix.

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Lab</title><link rel="stylesheet" href="lab.css"></head>
+<body><div id="lab" data-scene="car">
+  <canvas id="gl" aria-label="Interactive 3D view"></canvas>
+  <div id="pins"></div>
+  <header>
+    <div class="ttl"><div id="kick"></div><h1 id="h1">Loading…</h1><p id="sub"></p></div>
+    <nav id="tabs" role="tablist">
+      <button data-s="car" role="tab">The car</button><button data-s="lap" role="tab">The lap</button><button data-s="grid" role="tab">The whole grid</button>
+    </nav>
+    <div class="who">
+      <label class="pick a"><i></i><select id="selA" aria-label="First driver"></select></label>
+      <span class="vs">vs</span>
+      <label class="pick b"><i></i><select id="selB" aria-label="Second driver"></select></label>
+      <button id="full" class="ic" title="Full screen" aria-label="Full screen">⛶</button>
+    </div>
+  </header>
+  <aside id="card" hidden></aside>
+  <aside id="tower" hidden></aside>
+  <aside id="hud"></aside>
+  <div id="tools"></div>
+  <footer id="foot">
+    <div class="bar">
+      <button id="play" class="ic big" aria-label="Play or pause">❚❚</button>
+      <span id="clock">0:00.000</span>
+      <button id="rate" title="Playback speed">1×</button>
+      <span id="gap"></span>
+      <span class="sp"></span>
+      <span class="key"><i class="ka"></i><span id="ka"></span><i class="kb"></i><span id="kb"></span></span>
+    </div>
+    <canvas id="tl" tabindex="0" role="slider" aria-label="Position on the lap" aria-valuemin="0" aria-valuemax="100"></canvas>
+  </footer>
+  <div id="msg" hidden></div>
+</div><script src="lab.js"></script></body></html>

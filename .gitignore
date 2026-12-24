@@ -6,6 +6,8 @@ dbt/logs/
 dbt/dbt_packages/
 dbt/.user.yml
 logs/
+# 3D Lab build tools (dist/ is committed)
+node_modules/
 # python
 __pycache__/
 *.pyc
