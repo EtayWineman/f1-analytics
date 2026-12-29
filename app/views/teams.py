@@ -5,7 +5,7 @@ import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Teams", "Constructors · history · reliability · pit crews")
+ui.page("Teams", "History, pace, reliability and pit crews", "teams")
 
 career = D.q("select * from marts.constructor_career order by last_season desc, points desc")
 years = D.seasons()
@@ -98,7 +98,7 @@ else:
     cc = career.set_index("constructor_id").loc[sel].reset_index()
     names = dict(zip(cc.constructor_id, cc.constructor_name))
     colors = dict(zip(cc.constructor_id, cc.color))
-    if len(set(colors.values())) < len(colors):   # same livery colour: fall back to the comparison palette
+    if len(set(colors.values())) < len(colors):   # same livery color: fall back to the comparison palette
         colors = {t: ui.COMPARE[i] for i, t in enumerate(sel)}
     st.dataframe(cc.set_index("constructor_name")[["titles", "wins", "podiums", "poles", "one_twos", "races", "points", "first_season"]]
                  .rename(columns=lambda s: s.replace("_", " ").capitalize()).T, use_container_width=True)

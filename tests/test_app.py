@@ -10,7 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 os.environ.setdefault("F1_OFFLINE", "1")
 APP = "../app/main.py"
-PAGES = ["views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
+PAGES = ["views/home.py", "views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
 
 
 def run(page, setup=None):
@@ -124,3 +124,21 @@ def test_lab_sector_anchoring():
     lab.anchor_sectors(laps, sectors)
     hit = [np.interp(sectors[c][0], laps[c][1]["t"], f) for c in laps]
     assert np.ptp(hit) < 5e-4 and all((np.diff(laps[c][1]["t"]) >= 0).all() for c in laps)
+
+
+def test_livery_pin_and_icons():
+    """A pinned team paints the app, and every page has a drawable icon."""
+    from lib import icons
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.run()
+    at.radio(key="livery_team").set_value("Ferrari").run()
+    assert not at.exception
+    assert at.session_state["livery_pin"].startswith("#")
+    assert all(len(icons.uris(n)) == 2 for n in icons.ICONS)
+
+
+def test_circuit_outlines():
+    from lib import lab
+    o = lab.outline("monza")
+    if o:                                                              # needs lap data, which CI builds without
+        assert len(o["x"]) == len(o["y"]) > 50 and lab.outline_path(o).startswith("M")

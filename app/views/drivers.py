@@ -5,7 +5,7 @@ import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Drivers", "Profiles · head-to-heads · comparison")
+ui.page("Drivers", "Careers, teammate battles and side-by-side comparisons", "drivers")
 
 career = D.q("select * from marts.driver_career order by last_season desc, points desc")
 years = D.seasons()
@@ -110,7 +110,7 @@ if mode == "Profile":
             fig.add_hline(y=1500, line=dict(color=ui.GRID, dash="dot"), annotation_text="start (1500)")
             fig.update_layout(title="Teammate Elo rating through the career", xaxis_title="Season", yaxis_title="Rating")
             ui.show(fig, 360, key="rating_one")
-            st.page_link("views/ratings.py", label="How the rating works, and the full leaderboard", icon="📈")
+            st.page_link("views/ratings.py", label="How the rating works, and the full leaderboard")
 
 else:  # ------------------------------------------------------------- compare
     default = [d for d in ["max-verstappen", "lewis-hamilton"] if d in ids] or ids[:2]

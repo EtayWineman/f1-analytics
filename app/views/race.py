@@ -17,7 +17,7 @@ def _brake_zones(dist, brake):
     return zones
 
 
-ui.page("Race explorer", "Results · qualifying · laps · strategy · telemetry")
+ui.page("Races", "Every Grand Prix since 1950, down to the lap", "race")
 years = D.seasons()
 c1, c2 = st.columns([1, 3])
 year = c1.selectbox("Season", years, key="race_year")
@@ -67,7 +67,7 @@ with tabs[0]:
                                      text=["", f" {r.driver_code or r.driver_name.split()[-1][:3].upper()}"], textposition="middle right",
                                      textfont=dict(color=r.constructor_color, size=11), showlegend=False,
                                      hovertemplate=f"{r.driver_name}: P{int(r.grid)} → P{int(r.position)}<extra></extra>"))
-        fig.update_layout(title="Grid to finish", yaxis=dict(autorange="reversed", dtick=1, showgrid=False), xaxis=dict(showgrid=False))
+        fig.update_layout(title="Grid to finish", yaxis=dict(range=[len(res) + 0.6, 0.4], dtick=1, showgrid=False, zeroline=False), xaxis=dict(showgrid=False))
         ui.show(fig, 560, key="slope")
 
 with tabs[1]:
@@ -140,8 +140,8 @@ with tabs[3]:
             fig.add_trace(go.Bar(y=g.driver, x=g.end - g.start + 1, base=g.start - 1, orientation="h", name=comp.title(),
                                  marker=dict(color=ui.TYRE.get(comp, ui.MUTED), line=dict(color=ui.BG, width=2)),
                                  customdata=np.stack([g.start, g.end, g.age], axis=1),
-                                 hovertemplate="%{y} · " + comp.title() + "<br>laps %{customdata[0]}–%{customdata[1]} · tyre age at start %{customdata[2]}<extra></extra>"))
-        fig.update_layout(title="Tyre strategy (finishing order)", barmode="overlay", xaxis_title="Lap",
+                                 hovertemplate="%{y} · " + comp.title() + "<br>laps %{customdata[0]}–%{customdata[1]} · tire age at start %{customdata[2]}<extra></extra>"))
+        fig.update_layout(title="Tire strategy (finishing order)", barmode="overlay", xaxis_title="Lap",
                           yaxis=dict(categoryorder="array", categoryarray=order[::-1]))
         ui.show(fig, max(380, 22 * len(order) + 80), key="strategy")
         clean = laps[(~laps.pit_in) & (~laps.pit_out) & (laps.track_status == "1") & laps.lap_time_s.notna() & (laps.lap_number > 1)]
@@ -157,7 +157,7 @@ with tabs[3]:
                                      marker=dict(size=5, color=[ui.TYRE.get(c, ui.MUTED) for c in s.compound], opacity=0.85),
                                      customdata=np.stack([s.lap_number, s.compound.fillna("")], axis=1),
                                      hovertemplate=d + " · lap %{customdata[0]}: %{y:.3f}s · %{customdata[1]}<extra></extra>"))
-        fig.update_layout(title="Race pace: every clean lap of the top ten (dots coloured by tyre)", yaxis_title="Lap time (s)",
+        fig.update_layout(title="Race pace: every clean lap of the top ten (dots colored by tyre)", yaxis_title="Lap time (s)",
                           xaxis=dict(tickvals=list(range(len(top10))), ticktext=top10, showgrid=False))
         ui.show(fig, 420, key="pace")
         deg = D.q("select * from marts.stint_degradation where year=? and round=? order by deg_s_per_lap", (year, rnd))
@@ -166,7 +166,7 @@ with tabs[3]:
             for comp, g in deg.groupby("compound"):
                 fig.add_trace(go.Scatter(x=g.laps, y=g.deg_s_per_lap, mode="markers+text", name=comp.title(), text=g.driver, textposition="top center",
                                          marker=dict(size=10, color=ui.TYRE.get(comp)), textfont=dict(size=10, color=ui.MUTED)))
-            fig.update_layout(title="Tyre degradation per stint (fuel-corrected seconds lost per lap of tyre age)", xaxis_title="Stint length (clean laps)",
+            fig.update_layout(title="Tire degradation per stint (fuel-corrected seconds lost per lap of tire age)", xaxis_title="Stint length (clean laps)",
                               yaxis_title="s / lap")
             ui.show(fig, 380, key="deg")
 

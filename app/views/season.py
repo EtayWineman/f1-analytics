@@ -4,7 +4,7 @@ import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Season overview", "Formula 1 · championship")
+ui.page("Season", "The championship race, round by round", "season")
 meta = D.meta()
 ui.freshness(meta)
 
@@ -66,7 +66,7 @@ odds = D.q("select o.*, coalesce(d.name, c.name) as name, coalesce(dc.color, c.c
            "where o.year = ? order by round", (year,))
 if not odds.empty:
     st.subheader("How the title race unfolded")
-    st.caption("Chance of winning the championship after each round, from 4,000 simulated finishes of the remaining races (see Ratings & predictions for the method).")
+    st.caption("Chance of winning the championship after each round, from 4,000 simulated finishes of the remaining races (see Predictions for the method).")
     kind = st.radio("Championship", ["driver", "constructor"], horizontal=True, format_func=lambda k: "Drivers" if k == "driver" else "Constructors", key="odds_kind")
     o = odds[odds.kind == kind]
     keep = o.groupby("entity_id").p_title.max().loc[lambda s: s >= 0.03].index
@@ -93,7 +93,7 @@ if not last.empty:
                    f'<div class="l">{lab} · {r.constructor_name} · from P{int(r.grid) if r.grid == r.grid else "–"}</div></div>', unsafe_allow_html=True)
     with st.expander("Full classification"):
         st.dataframe(res.drop(columns=["constructor_color", "race_time_s"]).rename(columns=str.title), hide_index=True, use_container_width=True)
-    st.page_link("views/race.py", label="Open this race in the Race explorer", icon="🏁")
+    st.page_link("views/race.py", label="Open this race in the Race explorer")
 
 fc = D.q("select * from marts.next_race_forecast order by pred_position") if year == years[0] else None
 if fc is not None and not fc.empty:

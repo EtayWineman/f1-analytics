@@ -2,18 +2,21 @@
 enableStaticServing = true
 headless = true
 
+[client]
+toolbarMode = "minimal"
+
 [browser]
 gatherUsageStats = false
 
 [theme]
 base = "dark"
-primaryColor = "#E10600"
+primaryColor = "#77778A"
 backgroundColor = "#15151E"
 secondaryBackgroundColor = "#1F1F27"
 textColor = "#F4F4F6"
 borderColor = "#2E2E38"
 font = "Titillium Web, sans-serif"
-headingFont = "Titillium Web, sans-serif"
+headingFont = "Saira Extra Condensed, sans-serif"
 baseRadius = "0.6rem"
 showWidgetBorder = true
 
@@ -31,3 +34,13 @@ weight = 600
 family = "Titillium Web"
 url = "app/static/TitilliumWeb-Bold.ttf"
 weight = 700
+
+[[theme.fontFaces]]
+family = "Saira Extra Condensed"
+url = "app/static/saira-extra-condensed-latin-600-normal.woff2"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Saira Extra Condensed"
+url = "app/static/saira-extra-condensed-latin-800-normal.woff2"
+weight = 800

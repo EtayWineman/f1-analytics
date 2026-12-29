@@ -1,17 +1,17 @@
-"""Strategy & car performance: tyre degradation, car speed profile, pit crews, reliability, development, weather."""
+"""Strategy & car performance: tire degradation, car speed profile, pit crews, reliability, development, weather."""
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Strategy & car performance", "Tyres · speed profile · pit crews · reliability · development · weather")
+ui.page("Car and strategy", "Development, speed, tires, pit stops, reliability and weather", "strategy")
 years = D.seasons()
 year = st.selectbox("Season", years, key="sc_year")
 cs = D.q("select constructor_id, constructor_name, color, championship_position from marts.constructor_season where year = ? order by championship_position", (year,))
 colors = dict(zip(cs.constructor_name, cs.color))
 
-t1, t2, t3, t4, t5, t6 = st.tabs(["Car development", "Speed profile", "Tyre degradation", "Pit crews", "Reliability", "Weather"])
+t1, t2, t3, t4, t5, t6 = st.tabs(["Car development", "Speed profile", "Tire degradation", "Pit crews", "Reliability", "Weather"])
 
 with t1:
     qg = D.q("select * from marts.quali_gap_by_race where year = ? and gap_to_pole_pct < 3 order by round", (year,))
@@ -62,8 +62,8 @@ with t3:
         for t in order:
             s = d[d.team == t]
             fig.add_trace(go.Box(y=s.deg_s_per_lap, name=t, marker_color=tc.get(t, ui.MUTED), boxpoints="outliers"))
-        fig.update_layout(title=f"Tyre degradation on the {comp.lower()} tyre, every stint of {year} (lower is better)",
-                          yaxis_title="Fuel-corrected seconds lost per lap of tyre age", showlegend=False)
+        fig.update_layout(title=f"Tire degradation on the {comp.lower()} tyre, every stint of {year} (lower is better)",
+                          yaxis_title="Fuel-corrected seconds lost per lap of tire age", showlegend=False)
         ui.show(fig, 440, key="sc_deg")
 
 with t4:
@@ -110,7 +110,7 @@ on intermediates or full wets; a few drops on the sensor are not enough.""")
         fig = go.Figure()
         fig.add_trace(go.Bar(x=rw["round"], y=rw.track_temp_c, name="Track", marker_color=np.where(rw.wet_race, ui.TYRE["WET"], "#E10600"),
                              customdata=np.stack([rw.official_name, rw.air_temp_c.round(1), (rw.wet_tyre_share * 100).round(0)], axis=1),
-                             hovertemplate="R%{x} %{customdata[0]}<br>track %{y:.1f}°C · air %{customdata[1]}°C<br>%{customdata[2]}% of laps on wet tyres<extra></extra>"))
+                             hovertemplate="R%{x} %{customdata[0]}<br>track %{y:.1f}°C · air %{customdata[1]}°C<br>%{customdata[2]}% of laps on wet tires<extra></extra>"))
         fig.add_trace(go.Scatter(x=rw["round"], y=rw.air_temp_c, name="Air", mode="lines+markers", line=dict(color="#F4F4F6", width=2)))
         n_rounds = int(D.q("select max(round) n from staging.stg_races where year = ?", (year,)).n.iloc[0] or rw["round"].max())
         fig.update_layout(title=f"{year}: track and air temperature per race (blue bars: wet races)", yaxis_title="°C",

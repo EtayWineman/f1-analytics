@@ -60,3 +60,10 @@ def meta() -> dict:
 
 def seasons() -> list[int]:
     return q("select distinct year from marts.fct_results order by year desc").year.tolist()
+
+
+def current_teams() -> pd.DataFrame:
+    """Teams of the latest season, best first, with their colors."""
+    return q("""select constructor_id, constructor_name, color from marts.constructor_season
+                where year = (select max(year) from marts.constructor_season) and color is not null
+                order by championship_position nulls last, championship_points desc""")

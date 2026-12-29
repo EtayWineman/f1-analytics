@@ -5,7 +5,7 @@ import streamlit as st
 
 from lib import data as D, ui
 
-ui.page("Ratings & predictions", "Teammate Elo · championship simulator · next-race forecast · how accurate it is")
+ui.page("Predictions", "Driver ratings, title odds, and how often the forecast is right", "ratings")
 t1, t2, t3, t4 = st.tabs(["Driver ratings", "Title odds", "Next race forecast", "Forecast scorecard"])
 
 with t1:
@@ -107,7 +107,7 @@ with t4:
 the real qualifying result. It is measured against two simpler rules: *recent form only* (the same model without the track-type term) and
 *repeat last race's order*. Weights were picked on {int(wt.train_from)}–{int(wt.train_to)}; the seasons after that are **out of sample**,
 the honest test.""")
-    oos = st.toggle(f"Out-of-sample seasons only ({int(wt.train_to) + 1} onwards)", value=True, key="fs_oos")
+    oos = st.toggle(f"Out-of-sample seasons only ({int(wt.train_to) + 1} onward)", value=True, key="fs_oos")
     s = sc[sc.out_of_sample] if oos else sc
     agg = s.groupby("model").agg(rho=("spearman", "mean"), mae=("mae_positions", "mean"), pole=("pole_hit", "mean"),
                                  top3=("top3_hits", "mean"), races=("race_key", "nunique"))
@@ -116,7 +116,7 @@ the honest test.""")
              (f"{m.mae:.1f}", f"Average places off per driver · baseline {b.mae:.1f}", None),
              (f"{m.pole:.0%}", f"Pole-sitter called · baseline {b.pole:.0%}", None),
              (f"{m.top3:.1f} / 3", f"Top-three drivers called · baseline {b.top3:.1f}", None),
-             (f"{int(m.races)}", "Races tested", None)])
+             (f"{int(m.races)}", "Races tested", None)], paint=False)
     st.write("")
     c1, c2 = st.columns([1.3, 1])
     with c1:

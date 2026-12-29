@@ -136,3 +136,36 @@ def payload(year: int, rnd: int, session: str) -> dict | None:
             "circuit": str(race.circuit), "country": str(race.country), "length": length,
             "turns": int(race.turns) if race.turns == race.turns else None,
             "x": track_x, "y": track_y, "drivers": drivers}
+
+
+@st.cache_data(ttl=D.REFRESH_S, show_spinner=False)
+def outline(circuit_id: str) -> dict | None:
+    """A light outline of a circuit from the newest qualifying lap whose position trace is complete."""
+    t = D.q("""
+        with s as (select t.year, t.round, any_value(r.course_length_km) * 1000 as length from (select distinct year, round from raw.ff1_telemetry) t
+                   join staging.stg_races r on r.year = t.year and r.round = t.round where r.circuit_id = ? group by t.year, t.round
+                   order by t.year desc, t.round desc limit 2)
+        select t.year, t.driver, t.lap_time_s, t.distance_m, t.x / 10 as x, t.y / 10 as y, s.length
+        from raw.ff1_telemetry t join s on s.year = t.year and s.round = t.round
+        where t.session = 'Q' and t.x is not null order by t.year desc, t.lap_time_s, t.driver, t.distance_m""", (circuit_id,))
+    for (_, lap, _), g in t.groupby(["year", "lap_time_s", "driver"], sort=False):
+        x, y = g.x.to_numpy(float), g.y.to_numpy(float)
+        if len(x) < 100 or abs(np.hypot(np.diff(x), np.diff(y)).sum() / g.length.iloc[0] - 1) > 0.05:
+            continue
+        x, y = smooth_closed(np.append(x, x[0]))[::3], smooth_closed(np.append(y, y[0]))[::3]
+        return {"x": x.round(1).tolist(), "y": y.round(1).tolist()}
+    return None
+
+
+def outline_path(o: dict, w: float = 100, h: float = 70, pad: float = 6) -> str:
+    """The outline as an SVG path fitted into w x h, turned so its long side lies flat."""
+    x, y = np.array(o["x"]), -np.array(o["y"])
+    best = None
+    for a in np.arange(0, np.pi, np.pi / 18):
+        u, v = x * np.cos(a) - y * np.sin(a), x * np.sin(a) + y * np.cos(a)
+        k = min((w - 2 * pad) / np.ptp(u), (h - 2 * pad) / np.ptp(v))
+        if best is None or k > best[0]:
+            best = (k, u, v)
+    k, u, v = best
+    u, v = (u - (u.max() + u.min()) / 2) * k + w / 2, (v - (v.max() + v.min()) / 2) * k + h / 2
+    return "M" + "L".join(f"{a:.1f} {b:.1f}" for a, b in zip(u, v)) + "Z"

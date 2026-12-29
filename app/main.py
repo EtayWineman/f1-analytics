@@ -5,27 +5,23 @@ from pathlib import Path
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent))
-from lib import ui  # noqa: E402
+from lib import data as D, ui  # noqa: E402
 
-st.set_page_config(page_title="F1 Analytics", page_icon="🏎️", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="F1 Analytics", page_icon=str(Path(__file__).parent / "static" / "favicon.svg"), layout="wide", initial_sidebar_state="auto")
+
+# file, title, address, icon. The Material icon is only a fallback for browsers that cannot draw our own set.
+PAGES = [("home", "Home", "", "home", "home"), ("season", "Season", "season", "season", "trophy"), ("lab", "3D Lab", "lab", "lab", "view_in_ar"),
+         ("drivers", "Drivers", "drivers", "drivers", "person"), ("teams", "Teams", "teams", "teams", "groups"), ("race", "Races", "race", "race", "flag"),
+         ("circuits", "Circuits", "circuits", "circuits", "route"), ("ratings", "Predictions", "ratings", "ratings", "speed"),
+         ("strategy", "Strategy", "strategy", "strategy", "tire_repair"), ("about", "About", "about", "about", "info")]
+nav = st.navigation([st.Page(f"views/{f}.py", title=t, icon=f":material/{m}:", url_path=u or None, default=not u) for f, t, u, _, m in PAGES])
+
 st.markdown(ui.CSS, unsafe_allow_html=True)
-
-nav = st.navigation({
-    "Overview": [st.Page("views/season.py", title="Season", icon="🏆", default=True, url_path="season")],
-    "Explore": [
-        st.Page("views/lab.py", title="3D Lab", icon="🧊", url_path="lab"),
-        st.Page("views/drivers.py", title="Drivers", icon="👤", url_path="drivers"),
-        st.Page("views/teams.py", title="Teams", icon="🏎️", url_path="teams"),
-        st.Page("views/race.py", title="Race explorer", icon="🏁", url_path="race"),
-        st.Page("views/circuits.py", title="Circuits", icon="🗺️", url_path="circuits"),
-    ],
-    "Analysis": [
-        st.Page("views/ratings.py", title="Ratings & predictions", icon="📈", url_path="ratings"),
-        st.Page("views/strategy.py", title="Strategy & car performance", icon="🔧", url_path="strategy"),
-    ],
-    "Project": [st.Page("views/about.py", title="About & data", icon="ℹ️", url_path="about")],
-})
-with st.sidebar:
-    st.markdown("### 🏎️ F1 Analytics")
-    st.caption("Every season since 1950, refreshed after each race.")
+st.markdown(ui.shell([(i, u) for _, _, u, i, _ in PAGES], nav.url_path), unsafe_allow_html=True)
+teams = D.current_teams()
+with st.sidebar, st.popover("Livery", use_container_width=True):
+    pick = st.radio("Paint the app", ["Follow the page"] + teams.constructor_name.tolist(), key="livery_team",
+                    captions=["Uses the driver, team or winner on screen"] + [""] * len(teams))
+st.session_state["livery_pin"] = None if pick == "Follow the page" else teams.set_index("constructor_name").color[pick]
+ui.livery(teams.color.iloc[0])          # the championship leader's color until a page sets its own
 nav.run()

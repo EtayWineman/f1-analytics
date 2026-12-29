@@ -4,10 +4,10 @@ import streamlit as st
 from lib import lab, ui
 from lib.lab3d import lab3d
 
-ui.page("3D Lab", "Real telemetry, replayed in 3D")
+ui.page("3D Lab", "Real telemetry, replayed in 3D", "lab")
 s = lab.sessions()
 if s.empty:
-    st.info("No telemetry in the warehouse yet. It arrives with the next scheduled refresh (2023 onwards).", icon="⏱️")
+    st.info("No telemetry in the warehouse yet. It arrives with the next scheduled refresh (2023 onward).")
     st.stop()
 
 c1, c2, c3 = st.columns([1, 3, 1.4])
@@ -23,8 +23,9 @@ ses = c3.segmented_control("Session", [k for k in names if k in have.index], for
 
 data = lab.payload(int(year), int(rnd), ses)
 if data is None:
-    st.warning("The timing feed for this session has too many gaps to replay. Pick the other session or another weekend.", icon="⚠️")
+    st.warning("The timing feed for this session has too many gaps to replay. Pick the other session or another weekend.")
     st.stop()
+ui.livery(data["drivers"][0]["color"])
 lab3d(data)
 missing = int(have.loc[ses, "drivers"]) - len(data["drivers"])
 st.caption("Each driver's fastest lap of the session, from the official timing feed (about four samples a second). Lap and sector times are exact; "
@@ -32,7 +33,7 @@ st.caption("Each driver's fastest lap of the session, from the official timing f
            "racing lines, and the circuit is drawn flat because elevation is not in the data."
            + (f" {missing} {'driver is' if missing == 1 else 'drivers are'} left out because the feed lost part of the lap." if missing > 0 else ""))
 with st.expander("How to use it"):
-    st.markdown("""* **The car:** drag to turn it, scroll to zoom, and click a part to see what it does next to this lap's numbers. Switch the wings between
+    st.markdown("""* **The car:** drag to turn it, scroll to zoom, and click a part for what it does, its key figures and this lap's data. **Show** groups 18 parts by system. Switch the wings between
   corner and straight mode, look through the skin, or pull the car apart.
 * **The lap:** two drivers start together. Color the circuit by speed, pedals, gear or who is faster, ride along with the chase, onboard or helicopter
   camera, or let the guided walk-through show where the time is won.

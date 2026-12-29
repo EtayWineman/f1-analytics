@@ -8,7 +8,7 @@ from lib import data as D, ui
 TYPE_COLORS = {"High-speed permanent": "#E10600", "Medium-speed permanent": "#3671C6", "Fast & low-drag": "#FFC906",
                "Street": "#27F4D2", "Tight street": "#B57EDC"}
 
-ui.page("Circuits", "Track types · which car suits which track · circuit profiles")
+ui.page("Circuits", "Track types, and which cars they suit", "circuits")
 cp = D.q("select * from marts.circuit_profiles order by last_year desc, grands_prix desc")
 cp["color"] = cp.cluster_name.map(TYPE_COLORS).fillna(ui.MUTED)
 years = D.seasons()
@@ -17,7 +17,7 @@ t1, t2, t3 = st.tabs(["Track types", "Car vs track type", "Circuit profile"])
 
 with t1:
     st.markdown("""**How it works.** Every circuit is described by how fast a pole lap is compared with the rest of that season's
-calendar (so eras compare fairly), corners per kilometre, and whether it is a street circuit. Each value is the median of the
+calendar (so eras compare fairly), corners per kilometer, and whether it is a street circuit. Each value is the median of the
 circuit's last eight Grands Prix, so the current layout dominates. Circuits used since 2000 are grouped with k-means;
 older circuits join the nearest group.""")
     scope = st.radio("Circuits", ["On the calendar since 2020", "Used since 2000", "All since 1950"], horizontal=True, key="ci_scope")
@@ -67,7 +67,7 @@ with t2:
         st.info("No qualifying data for this season.")
     else:
         st.markdown("Median qualifying gap to pole of each team's best car, by track type. Read across a row to see where a car "
-                    "is strongest; the cell colour is the gap relative to the team's own season average (blue = better there).")
+                    "is strongest; the cell color is the gap relative to the team's own season average (blue = better there).")
         piv = g.pivot_table(index="constructor_name", columns="cluster_name", values="gap")
         piv = piv.loc[piv.mean(axis=1).sort_values().index]
         rel = piv.sub(piv.mean(axis=1), axis=0)
@@ -89,7 +89,7 @@ with t3:
              (f"{c.pole_kmh_last:.0f} km/h", "Latest pole, average speed", None)]
     if c.full_throttle_pct == c.full_throttle_pct:
         items.append((f"{c.full_throttle_pct:.0f}%", f"Full throttle · top {c.top_speed_kmh:.0f} km/h", None))
-    ui.kpis(items)
+    ui.kpis(items, paint=False)
     st.write("")
     w = D.q("""select driver_name, constructor_name, constructor_color, count(*) filter (where is_win) wins, count(*) filter (where is_pole) poles,
                       count(*) filter (where is_podium) podiums, max(year) filter (where is_win) last_win

@@ -11,13 +11,14 @@ Every Formula 1 season since 1950 in one app, updated automatically after each s
 
 | Page | What it answers |
 |---|---|
+| **Home** | The championship leader's car live in 3D, the next race with its forecast, and the season drawn as circuit outlines |
 | **Season** | Standings and how they moved through the year, title odds, the latest podium, next-race forecast |
 | **Drivers** | Career, teammate head-to-heads, season detail and rating history; **compare** 2–4 drivers, aligned by season or by career year |
 | **Teams** | History, season detail, reliability and pit crew, driver line-ups; **compare** teams across any span of seasons |
 | **Race explorer** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tyre degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle), and practice long runs next to real race pace |
-| **3D Lab** | Real telemetry replayed in 3D: a car you can x-ray and take apart, one lap between any two drivers with chase, onboard and helicopter cameras and a guided walk-through of where the time is won, and the whole grid running at once |
+| **3D Lab** | Real telemetry replayed in 3D: a detailed car you can x-ray and take apart, with 18 explained parts, one lap between any two drivers with chase, onboard and helicopter cameras and a guided walk-through of where the time is won, and the whole grid running at once |
 | **Circuits** | Every circuit grouped into track types, which car is strongest on which type in any season, and a profile per circuit |
-| **Ratings & predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast, and a scorecard of how accurate that forecast has been |
+| **Predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast, and a scorecard of how accurate that forecast has been |
 | **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability, weather (which cars like heat, who is strongest in the wet) |
 
 Lap-level data (laps, stints, practice long runs, telemetry, weather) comes from the official timing feed. Everything else goes back to 1950.
@@ -51,6 +52,7 @@ FastF1 (live timing)┘   incremental per session                   models + dat
   * **Next-race forecast.** Each team's expected qualifying gap from its recent form and its form on the same track type, then split between its two drivers by their head-to-head. The weights are chosen by grid search on 2014–2021.
   * **Forecast backtest.** Every Grand Prix since 2014 is re-forecast using only earlier races and scored against the real grid (rank correlation, places off, pole and top-three hits), next to two baselines. Seasons from 2022 onward are out of sample. So far the forecast clearly beats "repeat the last grid", and track type adds only a little over recent form; history at the exact circuit did not help and was dropped.
 * **3D Lab.** `app/lib/lab.py` resamples every driver's fastest lap to a common grid, pins it to the official sector times (feed start times are approximate) and drops laps where the feed lost samples. `app/components/lab3d` is a small three.js front end; the car is modeled in code, with no model files. The built files in `dist/` are committed, so the app needs no Node. To change it: `cd app/components/lab3d && npm ci && npm run build`.
+* **Design.** `app/lib/ui.py` holds the design system and `app/lib/icons.py` the icon set (two layers per icon, so the accent part can move). The accent color is a CSS variable, `--livery`: each page sets it from the driver, team or winner on screen, and visitors can pin a team. Page changes, tabs and charts are animated in CSS, and all of it is switched off for visitors who prefer reduced motion. Display type is Saira Extra Condensed (SIL Open Font License).
 * **App.** `app/` is a multipage Streamlit app. It reads the warehouse read-only and caches each query for an hour.
 
 ## How the data stays fresh
