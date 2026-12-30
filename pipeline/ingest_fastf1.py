@@ -136,8 +136,8 @@ def telemetry_table(session, key: dict) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
-def save(table: str, df: pd.DataFrame, key: dict):
-    if df.empty:
+def save(table: str, df: pd.DataFrame, key: dict, empty: bool = False):
+    if df.empty and not empty:                        # empty=True records that a session was asked and had nothing
         return
     d = OUT / table
     d.mkdir(parents=True, exist_ok=True)

@@ -8,8 +8,9 @@ from lib import data as D, links, ui
 ui.page("Predictions", "Driver ratings, title odds, and how often the forecast is right", "ratings")
 t1, t2, t3, t4 = links.tabs(["Driver ratings", "Title odds", "Next race forecast", "Forecast scorecard"], "rt_tab")
 
-with t1:
-    st.markdown("""**How it works.** A driver is only ever measured against the one rival with identical equipment: his teammate.
+if t1.open:
+    with t1:
+        st.markdown("""**How it works.** A driver is only ever measured against the one rival with identical equipment: his teammate.
 Every Grand Prix gives two results, who out-qualified whom and who finished ahead (mechanical retirements excluded).
 Each result moves both ratings Elo-style (1500 start). Drivers who shared a teammate become comparable through him, which
 links the whole grid and every era into one scale.""")
@@ -41,8 +42,9 @@ links the whole grid and every era into one scale.""")
     ui.show(fig, max(420, 24 * len(lb) + 80), key="rt_lb")
     st.caption("Drivers with at least 40 teammate comparisons. Ratings measure performance relative to teammates, not car speed.")
 
-with t2:
-    st.markdown("""**How it works.** After every round, the remaining races are simulated 4,000 times. Each driver's strength
+if t2.open:
+    with t2:
+        st.markdown("""**How it works.** After every round, the remaining races are simulated 4,000 times. Each driver's strength
 comes from his points per race (65% the last eight rounds, 35% the season so far). Finishing orders are drawn from a
 Plackett–Luce model, and each simulated season gets its own form swing per driver, for upgrades, slumps and luck.
 Teams are simulated from their average weekend score and its spread. Available from 2014.""")
@@ -76,21 +78,22 @@ Teams are simulated from their average weekend score and its spread. Available f
         st.caption("Closest title deciders since 2014 (leader's chance before the final race): " +
                    ", ".join(f"{int(r.year)} ({r.top_before_finale * 100:.0f}%)" for r in closest.itertuples()))
 
-with t3:
-    fc = D.q("select * from marts.next_race_forecast order by pred_position")
-    if fc.empty:
-        st.info("No upcoming race on the calendar yet.")
-    else:
-        st.markdown(f"**{fc.race_slug.iloc[0].replace('-', ' ').title()} Grand Prix · {fc.race_date.iloc[0]:%d %B %Y}**")
-        wt = D.q("select * from marts.forecast_weights").iloc[0]
-        cl = D.q("select cluster_name from marts.circuit_profiles where circuit_id = ?", (fc.circuit_id.iloc[0],))
-        ctype = cl.cluster_name.iloc[0] if not cl.empty else "this type"
-        parts = [f"its median gap over the last six races ({wt.w_form:.0%})"]
-        if wt.w_cluster > 0:
-            parts.append(f"its gap at **{ctype}** tracks this season and last ({wt.w_cluster:.0%})")
-        if wt.w_track > 0:
-            parts.append(f"its record at this circuit over the last four seasons ({wt.w_track:.0%})")
-        st.markdown(f"""**How it works.** Each team's expected qualifying gap to pole blends {", ".join(parts)}. Each driver then gets
+if t3.open:
+    with t3:
+        fc = D.q("select * from marts.next_race_forecast order by pred_position")
+        if fc.empty:
+            st.info("No upcoming race on the calendar yet.")
+        else:
+            st.markdown(f"**{fc.race_slug.iloc[0].replace('-', ' ').title()} Grand Prix · {fc.race_date.iloc[0]:%d %B %Y}**")
+            wt = D.q("select * from marts.forecast_weights").iloc[0]
+            cl = D.q("select cluster_name from marts.circuit_profiles where circuit_id = ?", (fc.circuit_id.iloc[0],))
+            ctype = cl.cluster_name.iloc[0] if not cl.empty else "this type"
+            parts = [f"its median gap over the last six races ({wt.w_form:.0%})"]
+            if wt.w_cluster > 0:
+                parts.append(f"its gap at **{ctype}** tracks this season and last ({wt.w_cluster:.0%})")
+            if wt.w_track > 0:
+                parts.append(f"its record at this circuit over the last four seasons ({wt.w_track:.0%})")
+            st.markdown(f"""**How it works.** Each team's expected qualifying gap to pole blends {", ".join(parts)}. Each driver then gets
 half of his recent median gap to his teammate. The weights were chosen by testing every combination on {int(wt.train_from)}–{int(wt.train_to)};
 history at the specific circuit did not improve the forecast once recent form and track type were in, so it gets {wt.w_track:.0%}.
 Line-ups come from the published entry list, so driver moves are included; new regulations or upgrades are not.
@@ -103,12 +106,13 @@ See the **Forecast scorecard** tab for how accurate this has been.""")
         fig.update_layout(title="Predicted gap to pole", xaxis_title="% of lap time", showlegend=False)
         ui.show(fig, max(460, 24 * len(f) + 80), key="fc_chart")
 
-with t4:
-    sc = D.q("select * from marts.forecast_scores")
-    wt = D.q("select * from marts.forecast_weights").iloc[0]
-    label = {"model": "The forecast", "form_only": "Recent form only", "last_race": "Repeat last race's order"}
-    colr = {"model": "#E10600", "form_only": "#3671C6", "last_race": ui.MUTED}
-    st.markdown(f"""**How it is tested.** For every Grand Prix since 2014 the forecast is rebuilt using only races before it, then compared with
+if t4.open:
+    with t4:
+        sc = D.q("select * from marts.forecast_scores")
+        wt = D.q("select * from marts.forecast_weights").iloc[0]
+        label = {"model": "The forecast", "form_only": "Recent form only", "last_race": "Repeat last race's order"}
+        colr = {"model": "#E10600", "form_only": "#3671C6", "last_race": ui.MUTED}
+        st.markdown(f"""**How it is tested.** For every Grand Prix since 2014 the forecast is rebuilt using only races before it, then compared with
 the real qualifying result. It is measured against two simpler rules: *recent form only* (the same model without the track-type term) and
 *repeat last race's order*. Weights were picked on {int(wt.train_from)}–{int(wt.train_to)}; the seasons after that are **out of sample**,
 the honest test.""")

@@ -48,14 +48,14 @@ def resample(g: pd.DataFrame, length: float | None = None, n: int = N) -> dict |
             "drs": g.drs.to_numpy()[near].astype(int), "x": num("x"), "y": num("y")}
 
 
-def anchor_sectors(laps: dict, sectors: dict) -> None:
+def anchor_sectors(laps: dict, sectors: dict) -> list[float] | None:
     """Pin every lap to the official sector times. Lap start times in the feed are approximate, which shifts a whole
     trace by a few hundredths. The sector lines are at the same place for everyone, so: find each line as the median
-    position at which the drivers reach their official time, then stretch each driver's clock to hit it exactly."""
+    position at which the drivers reach their official time, then stretch each driver's clock to hit it exactly. Returns where the two lines are, as fractions of the lap."""
     f = np.linspace(0, 1, N)
     known = {c: v for c, v in sectors.items() if c in laps and np.isfinite(v).all() and abs(sum(v) - laps[c][0]) < 0.02}
     if len(known) < 5:
-        return
+        return None
     lines = [float(np.median([np.interp(np.cumsum(v)[k], laps[c][1]["t"], f) for c, v in known.items()])) for k in (0, 1)]
     for c, v in known.items():
         t = laps[c][1]["t"]
@@ -64,6 +64,7 @@ def anchor_sectors(laps: dict, sectors: dict) -> None:
             continue                                            # a real outlier: leave it alone
         t2 = np.maximum.accumulate(t + np.interp(f, [0, *lines, 1], [0, *miss, 0]))
         laps[c][1]["t"] = t2
+    return [round(v, 4) for v in lines]
 
 
 def smooth_closed(a: np.ndarray, k: int = 2) -> np.ndarray:
@@ -73,7 +74,7 @@ def smooth_closed(a: np.ndarray, k: int = 2) -> np.ndarray:
     return np.append(out, out[0])
 
 
-@st.cache_data(ttl=D.REFRESH_S, show_spinner=False)
+@st.cache_data(ttl=D.KEEP_S, show_spinner=False)
 def payload(year: int, rnd: int, session: str) -> dict | None:
     tel = D.q("select * from raw.ff1_telemetry where year = ? and round = ? and session = ?", (year, rnd, session))
     if tel.empty:
@@ -97,7 +98,7 @@ def payload(year: int, rnd: int, session: str) -> dict | None:
         m = tyres[(tyres.driver == code) & ((tyres.lap_time_s - lap).abs() < 0.002)]
         if len(m):
             sectors[code] = m.iloc[0][["s1_s", "s2_s", "s3_s"]].to_numpy(float)
-    anchor_sectors(laps, sectors)
+    lines = anchor_sectors(laps, sectors)
     xy = [(r["x"], r["y"]) for _, r in laps.values() if np.isfinite(r["x"]).all() and np.isfinite(r["y"]).all()]
     x = y = None
     if len(xy) >= MIN_DRIVERS_XY:
@@ -135,10 +136,10 @@ def payload(year: int, rnd: int, session: str) -> dict | None:
     return {"id": f"{year}-{rnd}-{session}", "year": year, "round": rnd, "session": session, "event": str(race.official_name),
             "circuit": str(race.circuit), "country": str(race.country), "length": length,
             "turns": int(race.turns) if race.turns == race.turns else None,
-            "x": track_x, "y": track_y, "drivers": drivers}
+            "x": track_x, "y": track_y, "lines": lines or [1 / 3, 2 / 3], "drivers": drivers}
 
 
-@st.cache_data(ttl=D.REFRESH_S, show_spinner=False)
+@st.cache_data(ttl=D.KEEP_S, show_spinner=False)
 def outline(circuit_id: str) -> dict | None:
     """A light outline of a circuit from the newest qualifying lap whose position trace is complete."""
     t = D.q("""
@@ -169,3 +170,10 @@ def outline_path(o: dict, w: float = 100, h: float = 70, pad: float = 6) -> str:
     k, u, v = best
     u, v = (u - (u.max() + u.min()) / 2) * k + w / 2, (v - (v.max() + v.min()) / 2) * k + h / 2
     return "M" + "L".join(f"{a:.1f} {b:.1f}" for a, b in zip(u, v)) + "Z"
+
+
+@st.cache_data(ttl=D.KEEP_S, show_spinner=False)
+def outline_svg(circuit_id: str, w: float = 100, h: float = 70, pad: float = 6) -> str | None:
+    """outline_path for a circuit, kept: finding the best angle for 24 circuits took most of the landing page's time."""
+    o = outline(circuit_id)
+    return outline_path(o, w, h, pad) if o else None

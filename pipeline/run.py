@@ -46,6 +46,19 @@ def dbt_build():
     return last[-1].split("Done.")[-1].strip() if last else "ok"
 
 
+def compact():
+    """Rewrite the file without the space that rebuilt tables left behind: visitors wait for this download when the app wakes up."""
+    import duckdb
+    small = WAREHOUSE.with_suffix(".compact")
+    small.unlink(missing_ok=True)
+    before = WAREHOUSE.stat().st_size
+    con = duckdb.connect()
+    con.execute(f"ATTACH '{WAREHOUSE.as_posix()}' AS a (READ_ONLY); ATTACH '{small.as_posix()}' AS b; COPY FROM DATABASE a TO b; DETACH a; DETACH b")
+    con.close()
+    small.replace(WAREHOUSE)
+    return {"mb": [round(before / 1e6, 1), round(WAREHOUSE.stat().st_size / 1e6, 1)]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--skip-fastf1", action="store_true")
@@ -68,11 +81,17 @@ def main():
         else:
             import ingest_openf1
             step("ingest lap data (OpenF1)", lambda: ingest_openf1.run(a.max_sessions, None, a.budget_min), report)
+        import ingest_events
+        try:
+            step("ingest race events (OpenF1)", ingest_events.run, report)
+        except Exception as e:                   # an extra for the 3D replay: never hold back the results
+            print(f"    race events skipped: {type(e).__name__}: {e}", flush=True)
     if WAREHOUSE.exists():
         WAREHOUSE.unlink()                       # rebuilt from the lake every run: deterministic and cheap
     step("load warehouse", lambda: {"tables": len(load_warehouse.run())}, report)
     step("dbt build", dbt_build, report)
     step("models", analytics.run, report)
+    step("compact", compact, report)
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
     report["warehouse_mb"] = round(WAREHOUSE.stat().st_size / 1e6, 1)
     (DATA / "build_report.json").write_text(json.dumps(report, indent=2, default=str))

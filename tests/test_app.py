@@ -13,10 +13,13 @@ APP = "../app/main.py"
 PAGES = ["views/home.py", "views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
 
 
-def run(page, setup=None):
+def run(page, setup=None, **address):
+    """Open a page (only the open tab is built, so pass tab=... to test another one)."""
     at = AppTest.from_file(APP, default_timeout=120)
     at.run()
     at.switch_page(page)
+    for k, v in address.items():
+        at.query_params[k] = v
     at.run()
     if setup:
         setup(at)
@@ -28,6 +31,32 @@ def run(page, setup=None):
 @pytest.mark.parametrize("page", PAGES)
 def test_pages_render(page):
     run(page)
+
+
+TABS = {"race": ["results", "qualifying", "lap-chart-gaps", "strategy-pace", "telemetry", "weekend"],
+        "strategy": ["car-development", "speed-profile", "tire-degradation", "pit-crews", "reliability", "weather"],
+        "circuits": ["track-types", "car-vs-track-type", "circuit-profile"], "season": ["drivers-championship", "constructors-championship"],
+        "ratings": ["driver-ratings", "title-odds", "next-race-forecast", "forecast-scorecard"],
+        "teams": ["history", "season-detail", "reliability-pit-crew", "drivers"], "drivers": ["career", "teammates", "season-detail", "rating"]}
+COMPARE = {"drivers": ["head-to-head", "careers-side-by-side", "ratings"], "teams": ["results", "pace", "reliability-pit-crew"]}
+
+
+@pytest.mark.parametrize("page,view,tab", [(p, None, t) for p, ts in TABS.items() for t in ts] + [(p, "compare", t) for p, ts in COMPARE.items() for t in ts])
+def test_every_tab(page, view, tab):
+    from lib import links
+    at = run(f"views/{page}.py", tab=tab, **({"view": view} if view else {}))
+    assert links.slug(at.session_state[at.session_state["_links_run"]["tab"][0]]) == tab
+
+
+def test_a_closed_tab_keeps_its_selection():
+    at = run("views/strategy.py")
+    at.toggle(key="sc_smooth").set_value(False).run()
+    at.session_state["sc_tab"] = "Weather"
+    at.run()
+    assert not [t for t in at.toggle if t.key == "sc_smooth"]          # the closed tab is not built...
+    at.session_state["sc_tab"] = "Car development"
+    at.run()
+    assert at.toggle(key="sc_smooth").value is False and not at.exception   # ...and comes back as it was left
 
 
 def test_drivers_compare():
@@ -80,14 +109,14 @@ def test_season_and_strategy_years(year):
 
 def test_ratings_views():
     run("views/ratings.py", lambda at: at.radio(key="rt_view").set_value("All-time peak"))
-    run("views/ratings.py", lambda at: at.selectbox(key="to_year").set_value(2021))
+    run("views/ratings.py", lambda at: at.selectbox(key="to_year").set_value(2021), tab="title-odds")
 
 
 def test_circuits_views():
     run("views/circuits.py", lambda at: at.radio(key="ci_scope").set_value("All since 1950"))
-    run("views/circuits.py", lambda at: at.selectbox(key="ci_year").set_value(1960))
-    run("views/circuits.py", lambda at: at.selectbox(key="ci_one").set_value("monaco"))
-    run("views/circuits.py", lambda at: at.selectbox(key="ci_one").set_value("pescara"))
+    run("views/circuits.py", lambda at: at.selectbox(key="ci_year").set_value(1960), tab="car-vs-track-type")
+    run("views/circuits.py", lambda at: at.selectbox(key="ci_one").set_value("monaco"), tab="circuit-profile")
+    run("views/circuits.py", lambda at: at.selectbox(key="ci_one").set_value("pescara"), tab="circuit-profile")
 
 
 def test_forecast_scorecard():
@@ -95,7 +124,7 @@ def test_forecast_scorecard():
         at.toggle(key="fs_oos").set_value(False)
         at.run()
         at.selectbox(key="fs_year").set_value(2015)
-    run("views/ratings.py", s)
+    run("views/ratings.py", s, tab="forecast-scorecard")
 
 
 def test_lab_resample_covers_the_whole_lap():
@@ -155,3 +184,81 @@ def test_code_updated_under_a_running_app():
     at.run()
     assert not at.exception, at.exception
     assert sys.modules["lib.ui"] is not old
+
+
+def test_newer_data_arrives_in_the_background(tmp_path, monkeypatch):
+    """A newer build replaces the open one without a restart, and answers cached from the old build are dropped."""
+    import time
+    import duckdb
+    from lib import data as D
+
+    def build(path, n):
+        c = duckdb.connect(str(path))
+        c.execute(f"create schema raw; create table raw.pipeline_meta as select {n} as built_at; create table t as select {n} as n")
+        c.close()
+    build(tmp_path / "f1.duckdb", 1)
+    build(tmp_path / "remote.duckdb", 2)
+    monkeypatch.setattr(D, "LOCAL", tmp_path / "f1.duckdb")
+    monkeypatch.setattr(D, "DATA_URL", (tmp_path / "remote.duckdb").as_uri())
+    monkeypatch.setattr(D, "_remote_tag", lambda: "v2")
+    D._store.clear(); D._q.clear()
+    try:
+        monkeypatch.setenv("F1_OFFLINE", "1")
+        assert D.q("select n from t").n[0] == 1
+        monkeypatch.delenv("F1_OFFLINE")
+        assert D.q("select n from t").n[0] == 1                       # the visitor who triggers the check does not wait
+        for _ in range(100):
+            if D._store().path != tmp_path / "f1.duckdb" and not D._store().busy.locked():
+                break
+            time.sleep(0.05)
+        assert D.q("select n from t").n[0] == 2
+        assert not list(tmp_path.glob("*.part"))
+    finally:
+        D._store.clear(); D._q.clear()
+
+
+def _laps(n=6, lap=90.0, start=0.0, **over):
+    d = pd.DataFrame({"lap_number": range(1, n + 1), "lap_start_s": [start + lap * i for i in range(n)], "lap_time_s": lap, "s1_s": 30.0, "s2_s": 35.0, "s3_s": lap - 65})
+    for (row, col), v in over.pop("cells", {}).items():
+        d.loc[row, col] = v
+    return d
+
+
+def test_race_line_times_repair_gaps_in_the_feed():
+    from lib import race3d as X
+    clean, laps = X.line_times(_laps(), 0)
+    assert laps == 6 and len(clean) == 19 and clean[:4] == [0, 30, 65, 90] and clean[-1] == 540
+    # a missing sector, a missing lap time and a nonsense sector must not move anything else
+    broken, _ = X.line_times(_laps(cells={(1, "s1_s"): np.nan, (2, "lap_time_s"): np.nan, (3, "s2_s"): 900.0}), 0)
+    assert np.allclose(broken, clean, atol=1.0) and (np.diff(broken) >= 0).all()
+    # the last lap was never finished: the car stops at the last line it crossed
+    short, laps = X.line_times(_laps(cells={(5, "lap_time_s"): np.nan, (5, "s2_s"): np.nan, (5, "s3_s"): np.nan}), 0)
+    assert laps == 5 and short[-1] == 480
+
+
+def test_race_stoppage_is_skipped_and_flags_come_from_messages():
+    from lib import race3d as X
+    cuts = X.stoppages([[0, 90, 100, 1900, 1950], [0, 95, 105, 1905]])
+    clock = X.squeeze(cuts)
+    assert cuts == [(105.0, 1795.0)] and clock(105) == 105 and clock(1900) == 111 and clock(1950) == 161
+    m = pd.DataFrame({"t_s": [50.0, 80, 200, 260, 400], "flag": [None, None, None, None, "RED"],
+                      "message": ["SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP", "VIRTUAL SAFETY CAR DEPLOYED", "VIRTUAL SAFETY CAR ENDING", "RED FLAG"]})
+    z = X.neutral(m, np.array([90.0, 180, 270]), 500.0)
+    assert [(x["k"], x["a"], x["b"]) for x in z] == [("sc", 50, 90), ("vsc", 200, 260), ("red", 400, 500)]
+    p = X.penalties(pd.DataFrame({"t_s": [10.0, 20], "message": ["FIA STEWARDS: 5 SECOND TIME PENALTY FOR CAR 30 (LAW) - CAUSING A COLLISION",
+                                                                "FIA STEWARDS: PENALTY SERVED - 5 SECOND TIME PENALTY FOR CAR 30 (LAW) - DRIVING ERRATICALLY"]}))
+    assert [x["text"] for x in p] == ["LAW: 5 second time penalty, causing a collision"]
+
+
+def test_race_replay_agrees_with_the_results():
+    from lib import data as D, race3d as X
+    rounds = D.q("select year, round from raw.ff1_laps where session = 'R' group by 1, 2 order by 1 desc, 2 desc limit 12")
+    if rounds.empty:
+        pytest.skip("no lap data in this warehouse")
+    for y, r in rounds.itertuples(index=False):
+        p = X.race(int(y), int(r))
+        if p is None:
+            continue
+        assert all(b >= a for d in p["drivers"] for a, b in zip(d["t"], d["t"][1:])), (y, r)
+        assert len({d["code"] for d in p["drivers"]}) == len(p["drivers"]) and p["drivers"][0]["pos"] == 1
+        assert all(0 <= e["t"] <= p["end"] for e in p["events"])

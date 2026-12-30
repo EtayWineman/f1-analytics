@@ -77,8 +77,8 @@ def calendar() -> pd.DataFrame:
     return races
 
 
-def pending(now: datetime, years: list[int]) -> list[dict]:
-    done = {(int(r.year), int(r.round), r.session) for r in manifest().itertuples() if r.status == "ok"}
+def pending(now: datetime, years: list[int], loaded_too: bool = False) -> list[dict]:
+    done = set() if loaded_too else {(int(r.year), int(r.round), r.session) for r in manifest().itertuples() if r.status == "ok"}
     cal = calendar()
     todo = []
     for year in years:

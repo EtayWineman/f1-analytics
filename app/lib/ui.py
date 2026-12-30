@@ -134,8 +134,8 @@ def shell(pages: list[tuple[str, str]], current: str) -> str:
 @keyframes open-{k} {{ from {{ clip-path: polygon(0 0, 0 0, -14% 100%, 0 100%); }} to {{ clip-path: polygon(0 0, 114% 0, 100% 100%, 0 100%); }} }}
 .stApp::after {{ content: ""; position: fixed; inset: 0 -8vw; z-index: 999990; pointer-events: none; transform: translateX(-135%);
   background: linear-gradient(90deg, transparent 0 8%, var(--livery) 8% 12%, transparent 12% 15%, var(--livery) 15% 62%, var(--chalk) 62% 65%, #101017 65% 88%, transparent 88% 91%, var(--livery) 91% 93%, transparent 93%);
-  animation: sweep-{k} .85s cubic-bezier(.55, .1, .3, 1); }}
-.stMainBlockContainer {{ animation: open-{k} .6s cubic-bezier(.4, .1, .2, 1) .22s backwards; }}''')
+  animation: sweep-{k} .5s cubic-bezier(.45, .1, .3, 1); }}
+.stMainBlockContainer {{ animation: open-{k} .3s cubic-bezier(.3, .3, .2, 1) .05s backwards; }}''')
     return "<style>" + "\n".join(css) + "</style>"
 
 
@@ -150,10 +150,16 @@ def livery(color: str | None, slot=None):
 _share = components.declare_component("f1_share", path=str(Path(__file__).resolve().parents[1] / "components" / "share"))
 
 
-def share(query: str):
-    """The Copy link button: the current address with the complete view, whatever the address bar shows."""
+# Streamlit loads its chart and table code only when a page first needs it. The names contain a build hash, so look them up.
+_HEAVY = sorted("static/js/" + f.name for k in ("PlotlyChart.", "DataFrame.", "arrowFormatUtils.")
+                for f in (Path(st.__file__).parent / "static" / "static" / "js").glob(k + "*.js")) + ["component/f1_lab3d/lab.js"]
+
+
+def share(query: str, button: bool = True):
+    """The Copy link button: the current address with the complete view, whatever the address bar shows.
+    It also fetches the heavy front-end files ahead of time, so the next page has its charts ready."""
     with st.container(key="share"):
-        _share(query=query, key="share_link", default=None)
+        _share(query=query, button=button, warm=_HEAVY, key="share_link", default=None)
 
 
 def title(text: str):

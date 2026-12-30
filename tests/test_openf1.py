@@ -80,3 +80,18 @@ def test_openf1_race_tables(monkeypatch):
     v = tel[tel.driver == "VER"]
     # 200 km/h for 90 s is 5,000 m: the integrated distance should land on that
     assert abs(v.distance_m.max() - 5000) < 30 and (v.speed == 200).all() and v.x.notna().all()
+
+
+def test_race_events(monkeypatch, tmp_path):
+    import ingest_events as E
+    import ingest_fastf1 as F
+    monkeypatch.setattr(E, "get", lambda ep, **p: [{"date": iso(T0 + pd.Timedelta(seconds=300)), "driver_number": 1, "lap_number": 3, "lane_duration": 22.0,
+                                                    "stop_duration": 2.4, "pit_duration": 22.0}] if ep == "pit" else fake(ep, **p))
+    messages, pits = E.tables(9999, {"year": 2026, "round": 1, "session": "R"})
+    assert messages.t_s.tolist() == [30.0, 190.0, 200.0] and messages.message.iloc[1] == "SAFETY CAR DEPLOYED"
+    assert pits[["t_s", "lane_s", "stop_s"]].iloc[0].tolist() == [300.0, 22.0, 2.4]
+    monkeypatch.setattr(F, "OUT", tmp_path)
+    monkeypatch.setattr(E, "get", lambda ep, **p: [] if ep in ("pit", "race_control") else fake(ep, **p))     # nothing published: still a valid, empty table
+    messages, pits = E.tables(9999, {"year": 2026, "round": 1, "session": "R"})
+    F.save("pits", pits, {"year": 2026, "round": 1, "session": "R"}, empty=True)
+    assert len(pd.read_parquet(tmp_path / "pits" / "2026_01_R.parquet")) == 0 and list(pits.columns[:4]) == ["year", "round", "session", "t_s"]

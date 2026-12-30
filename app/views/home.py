@@ -54,8 +54,8 @@ with c2:
     else:
         r = nxt.iloc[0]
         st.markdown(f"## Next: {r.circuit}")
-        o = lab.outline(r.circuit_id)
-        art = f'<svg viewBox="0 0 320 170" role="img" aria-label="Outline of {r.circuit}"><path class="bed" pathLength="1" d="{lab.outline_path(o, 320, 170, 14)}"/><path class="ln" pathLength="1" d="{lab.outline_path(o, 320, 170, 14)}"/><path class="car" pathLength="1" d="{lab.outline_path(o, 320, 170, 14)}"/></svg>' if o else ""
+        o = lab.outline_svg(r.circuit_id, 320, 170, 14)
+        art = f'<svg viewBox="0 0 320 170" role="img" aria-label="Outline of {r.circuit}"><path class="bed" pathLength="1" d="{o}"/><path class="ln" pathLength="1" d="{o}"/><path class="car" pathLength="1" d="{o}"/></svg>' if o else ""
         rows = "".join(f'<li style="--c:{f.color}"><b>{int(f.pred_position)}</b>{f.driver_name}<em>{"" if i == 0 else f"+{f.pred_gap_pct - fc.pred_gap_pct.iloc[0]:.2f}%"}</em></li>' for i, f in enumerate(fc.itertuples()))
         st.markdown(f'<div class="next">{art}<div><p>Round {int(r["round"])}, {r.race_date:%B} {r.race_date.day}, {r.race_date.year}. Our qualifying forecast:</p><ol>{rows}</ol></div></div>', unsafe_allow_html=True)
 
@@ -66,8 +66,8 @@ w = D.q("""select f.round, f.driver_code, f.driver_name, f.constructor_name, f.c
            where f.year = ? and f.session = 'R' and f.is_win order by f.round""", (year,))
 cells = []
 for i, r in enumerate(w.itertuples()):
-    o = lab.outline(r.circuit_id)
-    art = f'<path pathLength="1" d="{lab.outline_path(o)}"/>' if o else ""
+    o = lab.outline_svg(r.circuit_id)
+    art = f'<path pathLength="1" d="{o}"/>' if o else ""
     cells.append(f'<div style="--c:{r.constructor_color};--i:{i}" title="{r.driver_name}, {r.constructor_name}"><svg viewBox="0 0 100 70" aria-hidden="true">{art}</svg><b>{r.driver_code}</b><span>{r.circuit}</span></div>')
 st.markdown(f'<div class="laps">{"".join(cells)}</div>', unsafe_allow_html=True)
 ui.freshness(D.meta())

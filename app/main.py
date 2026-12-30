@@ -42,5 +42,4 @@ except BaseException as e:
         ui.share(links.flush())
     raise
 query = links.flush()
-if nav.url_path:                                   # the landing page has nothing to select
-    ui.share(query)
+ui.share(query, button=bool(nav.url_path))         # the landing page has nothing to select

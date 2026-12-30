@@ -26,6 +26,6 @@ jobs:
           node-version: "22"
       - name: 3D Lab build is up to date
         working-directory: app/components/lab3d
-        run: npm ci && npm run build && git diff --exit-code -- dist
+        run: npm ci && npm test && npm run build && git diff --exit-code -- dist
       - name: App smoke tests (every page)
         run: pytest -q tests

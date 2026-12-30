@@ -15,8 +15,9 @@ years = D.seasons()
 
 t1, t2, t3 = links.tabs(["Track types", "Car vs track type", "Circuit profile"], "ci_tab")
 
-with t1:
-    st.markdown("""**How it works.** Every circuit is described by how fast a pole lap is compared with the rest of that season's
+if t1.open:
+    with t1:
+        st.markdown("""**How it works.** Every circuit is described by how fast a pole lap is compared with the rest of that season's
 calendar (so eras compare fairly), corners per kilometer, and whether it is a street circuit. Each value is the median of the
 circuit's last eight Grands Prix, so the current layout dominates. Circuits used since 2000 are grouped with k-means;
 older circuits join the nearest group.""")
@@ -60,67 +61,69 @@ older circuits join the nearest group.""")
     st.dataframe(summary.rename(columns={"cluster_name": "Type", "circuits": "Circuits", "speed": "Pole speed vs median",
                                          "corners": "Corners/km", "examples": "Most recent"}), hide_index=True, width="stretch")
 
-with t2:
-    links.choice("ci_year", "year", years, name=str, always=t2.open)
-    year = st.selectbox("Season", years, key="ci_year")
-    g = D.q("""select q.constructor_id, q.constructor_name, q.color, p.cluster_name, median(q.gap_to_pole_pct) as gap, count(*) as races
-               from marts.quali_gap_by_race q join staging.stg_races r using (race_key) join marts.circuit_profiles p using (circuit_id)
-               where q.year = ? and q.gap_to_pole_pct < 3 group by all""", (year,))
-    if g.empty:
-        st.info("No qualifying data for this season.")
-    else:
-        st.markdown("Median qualifying gap to pole of each team's best car, by track type. Read across a row to see where a car "
-                    "is strongest; the cell color is the gap relative to the team's own season average (blue = better there).")
-        piv = g.pivot_table(index="constructor_name", columns="cluster_name", values="gap")
-        piv = piv.loc[piv.mean(axis=1).sort_values().index]
-        rel = piv.sub(piv.mean(axis=1), axis=0)
-        n = g.pivot_table(index="constructor_name", columns="cluster_name", values="races").reindex_like(piv)
-        text = [[("" if np.isnan(v) else f"{v:.2f}%<br><sub>{int(k)} GP</sub>") for v, k in zip(r1, r2)] for r1, r2 in zip(piv.values, n.fillna(0).values)]
-        fig = go.Figure(go.Heatmap(z=rel.values, x=piv.columns, y=piv.index, text=text, texttemplate="%{text}",
-                                   colorscale=[[0, "#3671C6"], [0.5, "#1F1F27"], [1, "#E10600"]], zmid=0,
-                                   colorbar=dict(title="vs own avg"), hovertemplate="%{y} · %{x}<br>relative %{z:+.2f} pts<extra></extra>"))
-        fig.update_layout(title=f"{year}: where each car is strongest", yaxis=dict(autorange="reversed"), xaxis=dict(side="bottom"))
-        ui.show(fig, max(360, 42 * len(piv) + 120), key="ci_heat")
+if t2.open:
+    with t2:
+        links.choice("ci_year", "year", years, name=str, always=t2.open)
+        year = st.selectbox("Season", years, key="ci_year")
+        g = D.q("""select q.constructor_id, q.constructor_name, q.color, p.cluster_name, median(q.gap_to_pole_pct) as gap, count(*) as races
+                   from marts.quali_gap_by_race q join staging.stg_races r using (race_key) join marts.circuit_profiles p using (circuit_id)
+                   where q.year = ? and q.gap_to_pole_pct < 3 group by all""", (year,))
+        if g.empty:
+            st.info("No qualifying data for this season.")
+        else:
+            st.markdown("Median qualifying gap to pole of each team's best car, by track type. Read across a row to see where a car "
+                        "is strongest; the cell color is the gap relative to the team's own season average (blue = better there).")
+            piv = g.pivot_table(index="constructor_name", columns="cluster_name", values="gap")
+            piv = piv.loc[piv.mean(axis=1).sort_values().index]
+            rel = piv.sub(piv.mean(axis=1), axis=0)
+            n = g.pivot_table(index="constructor_name", columns="cluster_name", values="races").reindex_like(piv)
+            text = [[("" if np.isnan(v) else f"{v:.2f}%<br><sub>{int(k)} GP</sub>") for v, k in zip(r1, r2)] for r1, r2 in zip(piv.values, n.fillna(0).values)]
+            fig = go.Figure(go.Heatmap(z=rel.values, x=piv.columns, y=piv.index, text=text, texttemplate="%{text}",
+                                       colorscale=[[0, "#3671C6"], [0.5, "#1F1F27"], [1, "#E10600"]], zmid=0,
+                                       colorbar=dict(title="vs own avg"), hovertemplate="%{y} · %{x}<br>relative %{z:+.2f} pts<extra></extra>"))
+            fig.update_layout(title=f"{year}: where each car is strongest", yaxis=dict(autorange="reversed"), xaxis=dict(side="bottom"))
+            ui.show(fig, max(360, 42 * len(piv) + 120), key="ci_heat")
 
-with t3:
-    cur = cp[cp.last_year >= 2000]
-    cids = cur.circuit_id.tolist() + cp[cp.last_year < 2000].circuit_id.tolist()
-    links.choice("ci_one", "circuit", cids, name=str, always=t3.open)
-    cid = st.selectbox("Circuit", cids,
-                       format_func=lambda c: f"{cp.set_index('circuit_id').loc[c, 'name']} ({cp.set_index('circuit_id').loc[c, 'country']})", key="ci_one")
-    c = cp.set_index("circuit_id").loc[cid]
-    items = [(c.cluster_name, "Track type", c.color), (f"{int(c.grands_prix)}", f"Grands Prix · {int(c.first_year)}–{int(c.last_year)}", None),
-             (f"{c.length_km:.3f} km", f"{int(c.turns) if c.turns == c.turns else '–'} corners", None),
-             (f"{c.pole_kmh_last:.0f} km/h", "Latest pole, average speed", None)]
-    if c.full_throttle_pct == c.full_throttle_pct:
-        items.append((f"{c.full_throttle_pct:.0f}%", f"Full throttle · top {c.top_speed_kmh:.0f} km/h", None))
-    ui.kpis(items, paint=False)
-    st.write("")
-    w = D.q("""select driver_name, constructor_name, constructor_color, count(*) filter (where is_win) wins, count(*) filter (where is_pole) poles,
-                      count(*) filter (where is_podium) podiums, max(year) filter (where is_win) last_win
-               from marts.fct_results where circuit_id = ? and session = 'R' group by 1, 2, 3""", (cid,))
-    c1, c2 = st.columns(2)
-    with c1:
-        d = w.groupby("driver_name").agg(wins=("wins", "sum"), poles=("poles", "sum"), podiums=("podiums", "sum")).query("wins > 0") \
-             .sort_values(["wins", "podiums"], ascending=False).head(12).iloc[::-1]
-        fig = go.Figure([go.Bar(y=d.index, x=d.wins, orientation="h", name="Wins", marker_color="#E10600", text=d.wins, textposition="outside"),
-                         go.Bar(y=d.index, x=d.poles, orientation="h", name="Poles", marker_color=ui.MUTED)])
-        fig.update_layout(title="Most successful drivers here", barmode="group", legend=dict(orientation="h", y=-0.15))
-        ui.show(fig, 440, key="ci_drv")
-    with c2:
-        t = w.groupby(["constructor_name"]).agg(wins=("wins", "sum"), color=("constructor_color", "first")).query("wins > 0") \
-             .sort_values("wins", ascending=False).head(10).iloc[::-1]
-        fig = go.Figure(go.Bar(y=t.index, x=t.wins, orientation="h", marker_color=t.color.fillna(ui.MUTED), text=t.wins, textposition="outside"))
-        fig.update_layout(title="Most successful teams here", showlegend=False)
-        ui.show(fig, 440, key="ci_team")
-    ev = D.q("""select r.year, r.course_length_km * 3600 / q.best_s as pole_kmh, d.name as pole_driver, f.driver_name as winner
-                from staging.stg_races r join staging.stg_qualifying q on q.race_key = r.race_key and q.position = 1
-                left join staging.stg_drivers d on d.driver_id = q.driver_id
-                left join marts.fct_results f on f.race_key = r.race_key and f.session = 'R' and f.is_win
-                where r.circuit_id = ? order by r.year""", (cid,))
-    if len(ev) > 1:
-        fig = go.Figure(go.Scatter(x=ev.year, y=ev.pole_kmh, mode="lines+markers", line=dict(color=c.color, width=2.5),
-                                   customdata=np.stack([ev.pole_driver.fillna("–"), ev.winner.fillna("–")], axis=1),
-                                   hovertemplate="%{x}: %{y:.1f} km/h<br>pole %{customdata[0]} · won by %{customdata[1]}<extra></extra>"))
-        fig.update_layout(title="Pole lap average speed over the years (layout changes show as jumps)", yaxis_title="km/h")
-        ui.show(fig, 360, key="ci_speed")
+if t3.open:
+    with t3:
+        cur = cp[cp.last_year >= 2000]
+        cids = cur.circuit_id.tolist() + cp[cp.last_year < 2000].circuit_id.tolist()
+        links.choice("ci_one", "circuit", cids, name=str, always=t3.open)
+        cid = st.selectbox("Circuit", cids,
+                           format_func=lambda c: f"{cp.set_index('circuit_id').loc[c, 'name']} ({cp.set_index('circuit_id').loc[c, 'country']})", key="ci_one")
+        c = cp.set_index("circuit_id").loc[cid]
+        items = [(c.cluster_name, "Track type", c.color), (f"{int(c.grands_prix)}", f"Grands Prix · {int(c.first_year)}–{int(c.last_year)}", None),
+                 (f"{c.length_km:.3f} km", f"{int(c.turns) if c.turns == c.turns else '–'} corners", None),
+                 (f"{c.pole_kmh_last:.0f} km/h", "Latest pole, average speed", None)]
+        if c.full_throttle_pct == c.full_throttle_pct:
+            items.append((f"{c.full_throttle_pct:.0f}%", f"Full throttle · top {c.top_speed_kmh:.0f} km/h", None))
+        ui.kpis(items, paint=False)
+        st.write("")
+        w = D.q("""select driver_name, constructor_name, constructor_color, count(*) filter (where is_win) wins, count(*) filter (where is_pole) poles,
+                          count(*) filter (where is_podium) podiums, max(year) filter (where is_win) last_win
+                   from marts.fct_results where circuit_id = ? and session = 'R' group by 1, 2, 3""", (cid,))
+        c1, c2 = st.columns(2)
+        with c1:
+            d = w.groupby("driver_name").agg(wins=("wins", "sum"), poles=("poles", "sum"), podiums=("podiums", "sum")).query("wins > 0") \
+                 .sort_values(["wins", "podiums"], ascending=False).head(12).iloc[::-1]
+            fig = go.Figure([go.Bar(y=d.index, x=d.wins, orientation="h", name="Wins", marker_color="#E10600", text=d.wins, textposition="outside"),
+                             go.Bar(y=d.index, x=d.poles, orientation="h", name="Poles", marker_color=ui.MUTED)])
+            fig.update_layout(title="Most successful drivers here", barmode="group", legend=dict(orientation="h", y=-0.15))
+            ui.show(fig, 440, key="ci_drv")
+        with c2:
+            t = w.groupby(["constructor_name"]).agg(wins=("wins", "sum"), color=("constructor_color", "first")).query("wins > 0") \
+                 .sort_values("wins", ascending=False).head(10).iloc[::-1]
+            fig = go.Figure(go.Bar(y=t.index, x=t.wins, orientation="h", marker_color=t.color.fillna(ui.MUTED), text=t.wins, textposition="outside"))
+            fig.update_layout(title="Most successful teams here", showlegend=False)
+            ui.show(fig, 440, key="ci_team")
+        ev = D.q("""select r.year, r.course_length_km * 3600 / q.best_s as pole_kmh, d.name as pole_driver, f.driver_name as winner
+                    from staging.stg_races r join staging.stg_qualifying q on q.race_key = r.race_key and q.position = 1
+                    left join staging.stg_drivers d on d.driver_id = q.driver_id
+                    left join marts.fct_results f on f.race_key = r.race_key and f.session = 'R' and f.is_win
+                    where r.circuit_id = ? order by r.year""", (cid,))
+        if len(ev) > 1:
+            fig = go.Figure(go.Scatter(x=ev.year, y=ev.pole_kmh, mode="lines+markers", line=dict(color=c.color, width=2.5),
+                                       customdata=np.stack([ev.pole_driver.fillna("–"), ev.winner.fillna("–")], axis=1),
+                                       hovertemplate="%{x}: %{y:.1f} km/h<br>pole %{customdata[0]} · won by %{customdata[1]}<extra></extra>"))
+            fig.update_layout(title="Pole lap average speed over the years (layout changes show as jumps)", yaxis_title="km/h")
+            ui.show(fig, 360, key="ci_speed")

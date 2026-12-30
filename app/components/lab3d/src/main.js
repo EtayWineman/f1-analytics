@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { buildCar, buildMini, miniShared, TYRE } from "./car.js";
 import { stats, moments, fmtLap, ordinal } from "./analysis.js";
+import { makeRace, TYRES } from "./race.js";
 import { hotspots, systems, stripSvg, traceSvg } from "./hotspots.js";
 
 const $ = (id) => document.getElementById(id), root = $("lab"), V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -120,12 +121,13 @@ function setDrivers(a, b) {
   if (carA) { carA.setLivery(colA, S.A.code, S.A.num); carA.setTyre(S.A.tyre); carB.setLivery(colB, S.B.code, S.B.num); carB.setTyre(S.B.tyre); }
   if (T) paintTrack();
   S.moments = moments(P, S.A, S.B); spots(); $("ka").textContent = S.A.code; $("kb").textContent = S.B.code;
-  hudShell(); traces(); titles(); if (S.open) card(); tools(); poke(30);
+  hudShell(); traces(); titles(); if (S.scene === "race" && race && carA) dress(); if (S.open) card(); tools(); poke(30);
 }
 function load(p) {
   const same = P && P.id === p.id; P = p; P.drivers.forEach((d) => { d.s ??= stats(P, d); });
   const opts = P.drivers.map((d, i) => `<option value="${esc(d.code)}">${i + 1}. ${esc(d.code)}</option>`).join(""); $("selA").innerHTML = $("selB").innerHTML = opts;
-  if (!same) { S.t = 0; S.tour = null; closeCard(); buildTrack(); if (minis) { minis.forEach((m) => dispose(m.g)); minis = null; } }
+  if (!same) { S.t = 0; S.tour = null; closeCard(); buildTrack(); if (minis) { minis.forEach((m) => { dispose(m.g); m.e.remove(); }); minis = null; } }
+  loadRace();
   setDrivers(S.A?.code, S.B?.code); if (S.scene !== "car") enter(S.scene, true); poke(40);
 }
 
@@ -156,18 +158,19 @@ function homeTrack() {
   const { d, f, t } = best; return [V(t.x + Math.sin(f) * Math.cos(tilt) * d, Math.sin(tilt) * d, t.z + Math.cos(f) * Math.cos(tilt) * d), t];
 }
 function enter(s, instant) {
-  const was = S.scene; S.scene = s; root.dataset.scene = s; if (was !== s) { S.tour = null; closeCard(); }
+  if (s === "race" && !race) s = "car"; const was = S.scene; if (was !== s && (s === "race" || was === "race")) { S.t = 0; if (was === "race") leaveRace(); setRate(s === "race" ? 10 : 1); } S.scene = s; root.dataset.scene = s; if (was !== s) { S.tour = null; closeCard(); }
   document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", b.dataset.s === s));
   if (s !== "car" && T) {
     if (!carA) { carA = buildCar({ internals: false, shadows: false }); carB = buildCar({ internals: false, shadows: false }); trackScene.add(carA.group, carB.group); setDrivers(S.A.code, S.B.code); }
     if (s === "grid" && !minis) { mshare ??= miniShared(); minis = P.drivers.map((d, i) => { const g = buildMini(d.color, mshare); trackScene.add(g); const e = pin("tag", `<span>${esc(d.code)}</span>`); e.style.setProperty("--c", d.color); e.style.setProperty("--ink", ink(d.color)); return { d, g, e, i }; }); }
   }
   if (minis && was === "grid" && s !== "grid") minis.forEach((m) => { m.e.style.display = "none"; });
+  if (s === "race") enterRace();
   setCam("orbit"); const [p, t] = s === "car" ? homeCar() : homeTrack(); flyTo(p, t, 0);
-  $("tower").hidden = s !== "grid"; $("hud").hidden = false; hudShell(); titles(); tools(); traces(); poke(40);
+  $("tower").hidden = s !== "grid" && s !== "race"; $("feed").hidden = s !== "race"; $("tower").classList.toggle("race", s === "race"); $("hud").hidden = false; hudShell(); titles(); tools(); traces(); poke(40);
 }
 function titles() {
-  if (!P) return; const ses = P.session === "Q" ? "qualifying" : "race"; $("kick").textContent = `${P.year} ${P.circuit}, ${ses}`;
+  if (!P) return; if (S.scene === "race") return raceTitle(true); const ses = P.session === "Q" ? "qualifying" : "race"; $("kick").textContent = `${P.year} ${P.circuit}, ${ses}`;
   const d = S.B.lap - S.A.lap, w = Math.abs(d).toFixed(3);
   if (S.scene === "car") { $("h1").textContent = "Inside the car"; $("sub").textContent = `Replaying ${S.A.name}'s fastest lap. Pick a part to see what it does and what the data says.`; }
   else if (S.scene === "lap") { $("h1").textContent = d === 0 ? `${S.A.code} and ${S.B.code} are level` : `${d > 0 ? S.A.code : S.B.code} is faster by ${w} s`; $("sub").textContent = `Both fastest laps, started together. Wall height is ${S.color === "gap" ? "the speed difference" : S.A.code + "'s speed"}.`; }
@@ -182,6 +185,7 @@ function legend() {
 function tools() {
   if (!P) return; let h = "";
   if (S.scene === "car") h = `<div class="seg"><button data-k="tour" aria-pressed="false">Guided tour</button></div>` + seg("Show", "sys", systems, S.sys) + seg("Wings", "aero", [[0, "Corner mode"], [1, "Straight mode"]], S.aero) + seg("Skin", "xray", [[0, "Painted"], [1, "X-ray"]], S.xray) + `<div class="seg"><span>Take apart</span><input id="ex" type="range" min="0" max="1" step="0.01" value="${S.explode}" aria-label="Take the car apart"></div>`;
+  else if (S.scene === "race") h = `<div class="seg" role="group" aria-label="Jump to"><span>Jump to</span>${[["pass", "Next pass"], ["pit", "Next stop"], ["flag", "Next flag"], ["start", "Start"]].filter(([k]) => k !== "flag" || race.race.zones.length).map(([k, l]) => `<button data-k="jump" data-v="${k}">${l}</button>`).join("")}</div>` + seg("Camera", "cam", [["orbit", "Overview"], ["heli", "Helicopter"], ["chase", "Chase"]], S.cam);
   else {
     const cams = [["orbit", "Overview"], ["chase", "Chase"], ["onboard", "Onboard"], ["heli", "Helicopter"]];
     h = (S.scene === "lap" ? `<div class="seg"><button data-k="tour" aria-pressed="false">Walk me through the lap</button></div>` : "") + legend() + seg("Color", "color", [["speed", "Speed"], ["pedals", "Pedals"], ["gear", "Gear"], ["gap", "Who's faster"]].slice(0, S.scene === "grid" ? 3 : 4), S.color) + seg("Camera", "cam", cams, S.cam) + (S.scene === "lap" && S.cam !== "orbit" ? seg("Follow", "follow", [["A", S.A.code], ["B", S.B.code]], S.follow) : "");
@@ -191,7 +195,7 @@ function tools() {
 $("tools").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return; const { k, v } = b.dataset;
   if (k === "tour") { S.tour = 0; return tourStep(); }
-  if (k === "cam") setCam(v); else if (k === "color") { S.color = v; paintTrack(); titles(); } else if (k === "follow") S.follow = v; else if (k === "sys") { S.sys = v; S.xray = v === "power" ? 1 : 0; S.explode = 0; S.tour = null; closeCard(); const g = SYSCAM[v]; g ? flyTo(...near(g)) : flyTo(...homeCar()); } else S[k] = +v;
+  if (k === "jump") return jump(v); if (k === "cam") { setCam(v); if (S.scene === "race") setRate(v === "orbit" ? 10 : 2); } else if (k === "color") { S.color = v; paintTrack(); titles(); } else if (k === "follow") S.follow = v; else if (k === "sys") { S.sys = v; S.xray = v === "power" ? 1 : 0; S.explode = 0; S.tour = null; closeCard(); const g = SYSCAM[v]; g ? flyTo(...near(g)) : flyTo(...homeCar()); } else S[k] = +v;
   tools(); poke(90);
 });
 $("tools").addEventListener("input", (e) => { if (e.target.id === "ex") { const k = (1 + 0.32 * +e.target.value) / (1 + 0.32 * S.explode); S.explode = +e.target.value; cam.position.sub(ctl.target).multiplyScalar(k).add(ctl.target); poke(90); } });
@@ -242,17 +246,17 @@ function tourStep() {
 // ------------------------------------------------------------------ live readout, tower, timeline
 let H = {}, towerEls = null;
 function hudShell() {
-  if (!P) return; const one = (d, c, id) => `<div class="drv" style="--c:${c}"><div class="n"><b>${esc(d.code)}</b><span>${fmtLap(d.lap)}</span></div><div class="v"><b id="v${id}">0</b><small>km/h</small><span class="gr" id="g${id}">N</span></div><div class="mtr"><span>Throttle</span><div><i id="t${id}"></i></div><span>Brake</span><div class="bk"><i id="b${id}"></i></div></div></div>`;
+  if (!P) return; if (S.scene === "race") return raceShell(); const one = (d, c, id) => `<div class="drv" style="--c:${c}"><div class="n"><b>${esc(d.code)}</b><span>${fmtLap(d.lap)}</span></div><div class="v"><b id="v${id}">0</b><small>km/h</small><span class="gr" id="g${id}">N</span></div><div class="mtr"><span>Throttle</span><div><i id="t${id}"></i></div><span>Brake</span><div class="bk"><i id="b${id}"></i></div></div></div>`;
   $("hud").innerHTML = one(S.A, colA, "A") + (S.scene === "lap" ? one(S.B, colB, "B") : ""); H = {}; for (const k of ["vA", "gA", "tA", "bA", "vB", "gB", "tB", "bB"]) H[k] = $(k);
   tags.A.querySelector("span").textContent = S.A.code; tags.A.style.setProperty("--c", colA); tags.A.style.setProperty("--ink", ink(colA)); tags.B.querySelector("span").textContent = S.B.code; tags.B.style.setProperty("--c", colB); tags.B.style.setProperty("--ink", ink(colB));
   towerEls = null; if (S.scene === "grid") { $("tower").innerHTML = P.drivers.map((d) => `<button class="row" data-c="${esc(d.code)}" style="--c:${d.color}"><span class="n"></span><i></i><b>${esc(d.code)}</b><span></span></button>`).join(""); towerEls = [...$("tower").children]; }
 }
-$("tower").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) { setDrivers(r.dataset.c, r.dataset.c === S.B.code ? S.A.code : S.B.code); if (S.cam === "orbit") { setCam("heli"); tools(); } } });
+$("tower").addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r && S.scene === "race") return follow(r.dataset.c); if (r) { setDrivers(r.dataset.c, r.dataset.c === S.B.code ? S.A.code : S.B.code); if (S.cam === "orbit") { setCam("heli"); tools(); } } });
 function hud(id, d, q) { if (!H["v" + id]) return; const i = Math.round(q); H["v" + id].textContent = Math.round(at(d.v, q)); H["g" + id].textContent = d.g[i] || "N"; H["t" + id].style.transform = `scaleX(${at(d.th, q) / 100})`; H["b" + id].style.transform = `scaleX(${d.br[i] ? 1 : 0})`; }
 const tl = $("tl"), tg = tl.getContext("2d"); let layer = null, delta = [];
 function traces() {
   if (!P) return; const dpr = Math.min(devicePixelRatio || 1, 2), w = tl.clientWidth, h = tl.clientHeight; if (!w) return; tl.width = w * dpr; tl.height = h * dpr;
-  layer = document.createElement("canvas"); layer.width = tl.width; layer.height = tl.height; const g = layer.getContext("2d"); g.scale(dpr, dpr); const n = S.A.v.length, x = (i) => 34 + (i / (n - 1)) * (w - 40), base = S.scene === "lap" ? 72 : 100, y = (v) => base - (v / 360) * (base - 4);
+  layer = document.createElement("canvas"); layer.width = tl.width; layer.height = tl.height; const g = layer.getContext("2d"); g.scale(dpr, dpr); tl._d = dpr; if (S.scene === "race") return raceTrace(g, w); const n = S.A.v.length, x = (i) => 34 + (i / (n - 1)) * (w - 40), base = S.scene === "lap" ? 72 : 100, y = (v) => base - (v / 360) * (base - 4);
   g.font = '12px "Titillium Web"'; g.fillStyle = "#a9a9b4"; g.textBaseline = "middle"; g.strokeStyle = "#2c2c38"; g.lineWidth = 1;
   for (const v of [100, 200, 300]) { g.beginPath(); g.moveTo(34, y(v)); g.lineTo(w - 6, y(v)); g.stroke(); g.fillText(v, 4, y(v)); }
   if (S.scene === "car" || S.scene === "grid") { for (let i = 0; i < n; i++) if (S.A.br[i]) { g.fillStyle = "rgba(255,75,62,.16)"; g.fillRect(Math.round(x(i)), 2, Math.round(x(i + 1)) - Math.round(x(i)), base); } }
@@ -266,12 +270,13 @@ function drawTl(qA) {
   if (!layer) return; tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, tl.width, tl.height); tg.drawImage(layer, 0, 0); const d = tl._d; tg.scale(d, d); const x = tl._x(qA);
   tg.fillStyle = "#f4f4f6"; tg.fillRect(x - 0.75, 0, 1.5, 104); tg.beginPath(); tg.arc(x, tl._y(at(S.A.v, qA)), 4, 0, 7); tg.fill(); tl.setAttribute("aria-valuenow", Math.round((qA / (S.A.v.length - 1)) * 100));
 }
-const seek = (e) => { const r = tl.getBoundingClientRect(), f = clamp((e.clientX - r.left - 34) / (r.width - 40), 0, 1); S.t = at(S.A.t, f * (S.A.t.length - 1)); snap = true; poke(20); };
+const seek = (e) => { const r = tl.getBoundingClientRect(), f = clamp((e.clientX - r.left - 34) / (r.width - 40), 0, 1); S.t = S.scene === "race" ? f * race.race.end : at(S.A.t, f * (S.A.t.length - 1)); snap = true; poke(20); };
 tl.addEventListener("pointerdown", (e) => { tl.setPointerCapture(e.pointerId); seek(e); tl.onpointermove = seek; }); tl.addEventListener("pointerup", () => (tl.onpointermove = null));
-tl.addEventListener("keydown", (e) => { const k = { ArrowRight: 0.5, ArrowLeft: -0.5 }[e.key]; if (k) { S.t = clamp(S.t + k, 0, S.A.lap); poke(20); e.preventDefault(); } });
+tl.addEventListener("keydown", (e) => { const k = { ArrowRight: 0.5, ArrowLeft: -0.5 }[e.key]; if (k) { S.t = clamp(S.t + k * (S.scene === "race" ? 20 : 1), 0, S.scene === "race" ? endT() : S.A.lap); snap = true; poke(20); e.preventDefault(); } });
 $("play").onclick = () => { S.playing = !S.playing; if (S.playing && S.tour != null && S.scene !== "car") { S.tour = null; closeCard(); } if (S.playing && S.t >= endT()) S.t = 0; poke(); };
-$("rate").onclick = () => { S.rate = { 1: 2, 2: 4, 4: 0.25, 0.25: 0.5, 0.5: 1 }[S.rate]; $("rate").textContent = S.rate + "×"; };
-const endT = () => (S.scene === "grid" ? P.drivers.at(-1).lap : S.scene === "lap" ? Math.max(S.A.lap, S.B.lap) : S.A.lap);
+function setRate(r) { S.rate = r; $("rate").textContent = r + "×"; }
+$("rate").onclick = () => setRate(S.scene === "race" ? { 1: 2, 2: 5, 5: 10, 10: 30, 30: 60, 60: 1 }[S.rate] || 10 : { 1: 2, 2: 4, 4: 0.25, 0.25: 0.5, 0.5: 1 }[S.rate] || 1);
+const endT = () => (S.scene === "race" ? race.race.end : S.scene === "grid" ? P.drivers.at(-1).lap : S.scene === "lap" ? Math.max(S.A.lap, S.B.lap) : S.A.lap);
 
 // ------------------------------------------------------------------ frame
 /** Shift the picture so the subject sits in the free space above the timeline and beside an open card. */
@@ -283,12 +288,13 @@ function wheelsTurn(c, v, dt) { for (const w of c.wheels) w.spin.rotation.z -= (
 function brakes(c, on, dt) { c.discEdge.emissiveIntensity = c.discMat.emissiveIntensity = mix(c.discMat.emissiveIntensity, on ? 1.15 : 0, 1 - Math.exp(-dt * (on ? 5 : 1.4))); }
 function frame(dt) {
   if (!P) return; const e = endT();
-  if (S.playing) { S.t += dt * S.rate; if (S.t >= e) { S.t = e; hold += dt; if (hold > 2.2) { hold = 0; S.t = 0; snap = true; } } else hold = 0; }
+  if (S.playing) { S.t += dt * S.rate; if (S.t >= e && S.scene === "race") { S.t = e; S.playing = false; } else if (S.t >= e) { S.t = e; hold += dt; if (hold > 2.2) { hold = 0; S.t = 0; snap = true; } } else hold = 0; }
   const moving = S.playing && S.t < e, sdt = moving ? dt * S.rate : 0, qA = idx(S.A, S.t), qB = idx(S.B, S.t), vA = at(S.A.v, qA);
   let busy = moving || S.playing;
   for (const k of ["aero", "xray", "explode"]) { const d = S[k] - sm[k]; if (Math.abs(d) > 0.002) { sm[k] += d * (1 - Math.exp(-dt * 6)); busy = true; } else sm[k] = S[k]; }
   if (fly) { fly.k = Math.min(1, fly.k + (dt * 1000) / fly.ms); const u = fly.k < 0.5 ? 4 * fly.k ** 3 : 1 - (-2 * fly.k + 2) ** 3 / 2; cam.position.lerpVectors(fly.p0, fly.p1, u); ctl.target.lerpVectors(fly.t0, fly.t1, u); if (fly.k >= 1) fly = null; busy = true; }
   heroCam(dt); if (busy) poke(3); if (dirty-- <= 0) { dirty = 0; if (S.cam === "orbit") ctl.update(); return; }
+  if (S.scene === "race") return raceFrame(dt, sdt);
   const carView = S.scene === "car";
   if (carView) {
     wheelsTurn(hero, vA, sdt); brakes(hero, S.A.br[Math.round(qA)], dt); hero.lightMat.emissiveIntensity = S.A.br[Math.round(qA)] ? 1.3 : 0.35; hero.setDash(vA, S.A.g[Math.round(qA)], at(S.A.rpm, qA)); if (hero.fire) hero.fire.emissiveIntensity = mix(hero.fire.emissiveIntensity, (at(S.A.th, qA) / 100) * 0.55, 1 - Math.exp(-dt * 2)); hero.setAero(sm.aero); hero.setXray(sm.xray); hero.setExplode(sm.explode * 0.8); hero.group.position.y = sm.explode * 0.36;
@@ -299,7 +305,7 @@ function frame(dt) {
     if (S.cam === "onboard") { const f = lap && S.follow === "B", d = f ? S.B : S.A, q = f ? qB : qA; (f ? carB : carA).setDash(at(d.v, q), d.g[Math.round(q)], at(d.rpm, q)); }
     carA.parts.tcam.g.visible = !(S.cam === "onboard" && (!lap || S.follow === "A")); carB.parts.tcam.g.visible = !(S.cam === "onboard" && S.follow === "B");
     if (minis) minis.forEach((m) => { m.g.visible = !lap && m.d !== S.A; if (!lap) { m.q = idx(m.d, S.t); place(m.g, m.q, ((m.i % 3) - 1) * 2.1 * Math.max(1, k * 0.5), k * 0.9); } });
-    const wt = S.cam === "orbit" ? (d < 700 ? 14 : T.wallH) : S.cam === "heli" ? 26 : 5; sm.wall = snap ? wt : mix(sm.wall, wt, 1 - Math.exp(-dt * 5)); T.wall.scale.y = sm.wall; T.wide.visible = S.cam === "orbit" && d > 480; T.line.visible = !T.wide.visible;
+    const wt = S.cam === "orbit" ? (d < 700 ? 14 : T.wallH) : S.cam === "heli" ? 26 : 5; sm.wall = snap ? wt : mix(sm.wall, wt, 1 - Math.exp(-dt * 5)); T.wall.visible = true; T.wall.scale.y = sm.wall; T.wide.visible = S.cam === "orbit" && d > 480; T.line.visible = !T.wide.visible;
     if (S.cam !== "orbit") {
       const q = lap && S.follow === "B" ? qB : qA, o = lap ? (S.follow === "B" ? off : -off) : 0, dir = tanAt(q), p = V(px(q) - dir.z * o, 0, pz(q) + dir.x * o);
       const ahead = tanAt(Math.min(q + 2.2, S.A.t.length - 1.001)); snap ? dirS.copy(ahead) : dirS.lerp(ahead, 1 - Math.exp(-dt * 4.5 * Math.max(1, S.rate))).normalize();
@@ -323,6 +329,94 @@ function frame(dt) {
   if (carView && S.open) { const l = $("card").querySelector(".ph"); if (l) l.setAttribute("transform", `translate(${(qA / n) * 280} 0)`); }
   drawTl(qA); R.render(carView ? carScene : trackScene, cam);
 }
+// ------------------------------------------------------------------ the race: everyone, every lap
+let race = null, rcars = null, rEls = null, rT = 0, flagNow, feedKey = "", seen = -1, lastOrder = null;
+const FLAG = { sc: ["Safety car", "#ffc400"], vsc: ["Virtual safety car", "#ffc400"], red: ["Red flag", "#ff2d20"] };
+function loadRace() {
+  const btn = document.querySelector('#tabs [data-s="race"]'); btn.hidden = !P.race; if (rcars) { rcars.forEach((c) => { dispose(c.g); c.e.remove(); }); rcars = null; }
+  race = P.race ? makeRace(P.race, P.drivers[0].t, P.lines, P.length || 5000) : null; if (race && !race.D.some((d) => d.code === S.F)) S.F = race.D[0].code;
+}
+function enterRace() {
+  mshare ??= miniShared();
+  rcars ??= race.D.map((d, i) => { const g = buildMini(d.color, mshare); trackScene.add(g); const e = pin("tag", `<span>${esc(d.code)}</span>`); e.style.setProperty("--c", d.color); e.style.setProperty("--ink", ink(d.color)); return { d, g, e, i, off: 0 }; });
+  minis?.forEach((m) => { m.g.visible = false; m.e.style.display = "none"; }); carB.group.visible = false; for (const e of [...carPins, ...spotPins, { e: tags.B }]) e.e.style.display = "none";
+  flagNow = undefined; feedKey = ""; seen = -1; dress();
+}
+function leaveRace() { rcars?.forEach((c) => { c.g.visible = false; c.e.style.display = "none"; }); setDrivers(S.A.code, S.B.code); root.style.removeProperty("--flag"); root.classList.remove("flagged"); }
+/** The followed driver gets the detailed car. */
+function dress() { const d = race.D.find((x) => x.code === S.F); carA.setLivery(d.color, d.code, d.num); tags.A.querySelector("span").textContent = d.code; tags.A.style.setProperty("--c", d.color); tags.A.style.setProperty("--ink", ink(d.color)); }
+function follow(code, quiet) { S.F = code; dress(); hudShell(); traces(); snap = true; if (S.cam === "orbit" && !quiet) { setCam("heli"); setRate(2); tools(); } poke(30); }
+function jump(k) {
+  const now = S.t + 0.5, E = race.race.events, hit = { pass: (e) => e.k === "pass", pit: (e) => e.k === "pit", flag: (e) => e.k in FLAG }[k]; if (k === "start") S.t = 0;
+  else { const lead = k === "flag" ? 3 : 6, e = E.find((x) => hit(x) && x.t - lead > now) || E.find(hit); if (!e) return; S.t = Math.max(0, e.t - lead); if (e.who) { S.F = e.who; dress(); hudShell(); traces(); if (S.cam === "orbit") setCam("heli"); setRate(1); } }
+  S.playing = true; snap = true; feedKey = ""; tools(); poke(60);
+}
+function raceShell() {
+  const d = race.D.find((x) => x.code === S.F);
+  $("hud").innerHTML = `<div class="drv" style="--c:${d.color}"><div class="n"><b>${esc(d.name)}</b></div><div class="v"><b id="rp">P1</b><span class="gr" id="rl"></span></div><dl id="rd"></dl></div>`;
+  $("tower").innerHTML = race.D.map((x) => `<button class="row" data-c="${esc(x.code)}" style="--c:${x.color}"><span class="n"></span><i></i><b>${esc(x.code)}</b><span></span><u></u></button>`).join(""); rEls = [...$("tower").children]; rT = 0; $("tower").classList.add("still");
+}
+let titleKey = "";
+function raceTitle(force) {
+  const o = lastOrder?.[0], over = S.t >= race.race.end, lap = clamp(Math.floor(o?.g ?? 0) + 1, 1, race.race.laps), z = race.zone(S.t), k = `${lap}${over}${z}`; if (!force && k === titleKey) return; titleKey = k;
+  $("kick").textContent = `${P.year} ${P.circuit}, race`; $("h1").textContent = over ? `${race.D[0].name.split(" ").slice(1).join(" ") || race.D[0].code} wins` : `Lap ${lap} of ${race.race.laps}`;
+  $("sub").textContent = over ? "The official result, including penalties." : z ? FLAG[z][0] + (z === "red" ? ". The replay skips the wait." : "") : "Click a driver to follow that car, or jump to the next pass.";
+}
+const gapText = (o, lead, t) => { const g = race.gap(o, lead, t); if (g === null) { const l = Math.max(1, o.done && lead.done ? lead.d.laps - o.d.laps : Math.floor(lead.g - o.g)); return `+${l} lap${l > 1 ? "s" : ""}`; } return "+" + g.toFixed(1); };
+function raceReadout(O) {
+  if (performance.now() - rT < 160) return; rT = performance.now(); const t = S.t, h = rEls[0].offsetHeight, lead = O[0], over = t >= race.race.end;
+  $("tower").style.setProperty("--n", O.length);
+  O.forEach((o, k) => { const e = rEls[o.i], c = e.children, y = race.tyre(o.d, o.g); e.style.transform = `translateY(${k * h}px)`; c[0].textContent = o.out ? "" : k + 1; e.classList.toggle("me", o.d.code === S.F); e.classList.toggle("off", o.out); e.classList.toggle("inpit", !!o.pit);
+    c[3].textContent = o.out ? "Out" : o.pit ? "Pit" : k === 0 ? (over ? "Winner" : "Leader") : gapText(o, lead, t); c[4].style.background = y.k ? TYRES[y.k][1] : "transparent"; c[4].title = y.k ? TYRES[y.k][0] : ""; });
+  if ($("tower").classList.contains("still")) requestAnimationFrame(() => requestAnimationFrame(() => $("tower").classList.remove("still")));
+  const k = O.findIndex((o) => o.d.code === S.F), me = O[k], y = race.tyre(me.d, me.g), lap = Math.floor(Math.max(me.g, 0)), last = lap ? me.d.t[3 * lap] - me.d.t[3 * lap - 3] : 0, near = (o, a, b) => (!o || o.out || me.out ? "–" : `${o.d.code} ${gapText(b, a, t).slice(1)}${/lap/.test(gapText(b, a, t)) ? "" : " s"}`);
+  $("rp").textContent = me.out ? "Out" : "P" + (k + 1); const g = me.d.grid, up = g ? g - (k + 1) : 0; $("rl").textContent = me.out || !g || !up ? "" : (up > 0 ? "▲" : "▼") + Math.abs(up);
+  $("rd").innerHTML = [["Car ahead", near(O[k - 1], O[k - 1], me)], ["Car behind", near(O[k + 1], me, O[k + 1])], ["Tire", y.k ? `${TYRES[y.k][0]}, ${y.age} lap${y.age === 1 ? "" : "s"}` : "–"], ["Stops", me.d.pits.filter((p) => p.b <= t).length], ["Last lap", last > 0 ? fmtLap(last).slice(0, -2) : "–"], ["Started", g ? "P" + g : "Pit lane"]].map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("");
+  // what just happened, newest first
+  const E = race.race.events, i = E.findLastIndex((e) => e.t <= t), key = i + S.F; if (key !== feedKey) { feedKey = key;
+    $("feed").innerHTML = E.slice(Math.max(0, i - 4), i + 1).reverse().map((e, j) => `<li class="${e.k}${j === 0 && i > seen ? " new" : ""}"><span>${lapAt(e.t)}</span>${esc(e.text)}</li>`).join(""); if (i === seen + 1 && E[i].who) { const r = rEls[race.D.findIndex((d) => d.code === E[i].who)]; r?.animate([{ background: "var(--c)" }, { background: "transparent" }], 1400); } seen = i; }
+}
+const lapAt = (t) => { const a = race.D[0].t; let l = 1; while (3 * l < a.length && a[3 * l] <= t) l++; return "L" + Math.min(l, race.race.laps); };
+function flag(z) {
+  if (z === flagNow) return; flagNow = z; const c = new THREE.Color(z ? FLAG[z][1] : "#8d8d9c"), a = T.line.geometry.attributes.color; for (let i = 0; i < a.count; i++) a.setXYZ(i, c.r, c.g, c.b); a.needsUpdate = true;
+  root.classList.toggle("flagged", !!z); if (z) root.style.setProperty("--flag", FLAG[z][1]);
+}
+function raceFrame(dt, sdt) {
+  const O = race.order(S.t), N = P.x.length - 1, d = cam.position.distanceTo(ctl.target), k = S.cam === "orbit" ? clamp(d / 62, 1, 26) : S.cam === "heli" ? 1.7 : 1, met = P.length || 5000; lastOrder = O; T.wall.visible = false; T.wide.visible = S.cam === "orbit" && d > 480; T.line.visible = !T.wide.visible;
+  flag(race.zone(S.t)); let mine = null; const rank = new Map(O.map((o, i) => [o.i, i]));
+  const frac = (g) => ((g % 1) + 1) % 1 * N;
+  // lanes: a car close behind another moves over, so cars side by side never sit inside each other (the data has no lateral position)
+  const near = (8 * Math.max(1, k * 0.8)) / met, live = O.filter((o) => !o.done && !o.pit).map((o) => ({ o, f: ((o.g % 1) + 1) % 1 })).sort((a, b) => b.f - a.f); let before = null; const lane = new Map();
+  for (const x of live) { let l = 0; if (before && before.f - x.f < near) l = { 0: 1, 1: -1, "-1": 0 }[before.l]; if (before && l === 0 && before.f - x.f < near && before.p && before.p.l === 0) l = 1; const cur = { f: x.f, l, p: before }; if (before) before.p = null; lane.set(x.o.i, l); before = cur; }
+  for (const c of rcars) {
+    const o = O[rank.get(c.i)], me = c.d.code === S.F; if (o.done) { o.q = frac(o.g + Math.min(S.t - c.d.end, 25) * 0.004 * (o.d.out ? 0 : 1)); } else o.q = frac(o.g);
+    const gone = o.done && S.t - c.d.end > (o.d.out ? 6 : 25), want = o.pit ? 9 : (lane.get(c.i) || 0) * 2.9; c.off = snap ? want : mix(c.off, want, 1 - Math.exp(-dt * 6)); c.show = !gone; c.g.visible = !me && !gone; if (!me) place(c.g, o.q, c.off * Math.max(1, k * 0.5), k * 0.9); else mine = { o, c };
+  }
+  const { o, c } = mine, q = o.q, v = o.done || o.pit ? 0 : ((race.where(o.d, S.t + 0.2).g - o.g) * met) / 0.2, off = c.off * Math.max(1, k * 0.5), ty = race.tyre(o.d, o.g).k;
+  carA.group.visible = c.show || S.cam !== "orbit"; place(carA.group, q, off, k); wheelsTurn(carA, clamp(v * 3.6, 0, 360), sdt); if (ty && ty !== carA.ty) { carA.setTyre({ S: "SOFT", M: "MEDIUM", H: "HARD", I: "INTERMEDIATE", W: "WET" }[ty]); carA.ty = ty; } carA.lightMat.emissiveIntensity = flagNow ? 1.3 : 0.3; carA.parts.tcam.g.visible = true;
+  if (S.cam !== "orbit") {
+    const dir = tanAt(q), p = V(px(q) - dir.z * off, 0, pz(q) + dir.x * off), ahead = tanAt(Math.min(q + 2.2, N - 0.001)); snap ? dirS.copy(ahead) : dirS.lerp(ahead, 1 - Math.exp(-dt * 4.5 * Math.max(1, S.rate))).normalize();
+    if (S.cam === "chase") { cam.position.set(p.x - dirS.x * 8.2, 2.7, p.z - dirS.z * 8.2); ctl.target.set(p.x + dirS.x * 7, 0.9, p.z + dirS.z * 7); } else { cam.position.set(p.x - dirS.x * 74, 66, p.z - dirS.z * 74); ctl.target.set(p.x + dirS.x * 14, 0, p.z + dirS.z * 14); }
+    cam.lookAt(ctl.target);
+  }
+  const dist = cam.position.distanceTo(ctl.target); cam.near = S.cam === "chase" ? 0.08 : Math.max(0.5, dist / 60); cam.far = Math.max(5000, dist * 5); cam.updateProjectionMatrix(); if (S.cam === "orbit") ctl.update(); cam.updateMatrixWorld(); snap = false;
+  const up = S.cam === "orbit" ? clamp(dist / 62, 1, 26) * 1.5 : 1.35;
+  for (const x of rcars) put(x.e, V(x.g.position.x, up, x.g.position.z), x.show && x.d.code !== S.F && (S.cam === "orbit" ? rank.get(x.i) < 3 : x.g.position.distanceTo(cam.position) < 260));
+  put(tags.A, V(carA.group.position.x, up * (S.cam === "orbit" ? 1.5 : 1.75), carA.group.position.z), carA.group.visible);
+  raceTitle(); raceReadout(O); $("play").textContent = S.playing ? "❚❚" : "►"; const s = Math.floor(S.t); $("clock").textContent = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; $("gap").textContent = "";
+  drawRaceTl(); R.render(trackScene, cam);
+}
+/** Everyone's position over the race, with flags as bands. Doubles as the time slider. */
+function raceTrace(g, w) {
+  const E = race.race.end, m = race.D.length, x = (t) => 34 + (t / E) * (w - 40), y = (p) => 5 + ((p - 1) / Math.max(m - 1, 1)) * 92; g.font = '12px "Titillium Web"'; g.textBaseline = "middle";
+  for (const z of race.race.zones) { g.fillStyle = z.k === "red" ? "rgba(255,45,32,.4)" : "rgba(255,196,0,.2)"; g.fillRect(x(z.a), 0, Math.max(x(z.b) - x(z.a), 2), 102); }
+  g.fillStyle = "#a9a9b4"; for (const p of [1, 10, 20]) if (p <= m) g.fillText("P" + p, 4, clamp(y(p), 8, 95));
+  const line = (d, c, lw, a) => { g.strokeStyle = c; g.lineWidth = lw; g.globalAlpha = a; g.lineJoin = "round"; g.beginPath(); for (let l = 0; 3 * l < d.t.length; l++) { const p = race.rows[l]?.get(d.code); if (p) l ? g.lineTo(x(d.t[3 * l]), y(p)) : g.moveTo(x(0), y(p)); } g.stroke(); g.globalAlpha = 1; };
+  const me = race.D.find((d) => d.code === S.F); for (const d of race.D) if (d !== me) line(d, d.color, 1.1, 0.5); line(me, "#15151e", 5.5, 1); line(me, me.color, 2.8, 1);
+  for (const p of me.pits) { const at = race.rows[p.lap]?.get(me.code); if (at) { g.fillStyle = "#15151e"; g.strokeStyle = me.color; g.lineWidth = 2; g.beginPath(); g.arc(x(me.t[3 * p.lap]), y(at), 4, 0, 7); g.fill(); g.stroke(); } }
+  tl._x = x; document.querySelector(".kb").style.display = $("kb").style.display = "none"; $("ka").textContent = `${me.code}, circles are pit stops`; root.style.setProperty("--a", me.color);
+}
+function drawRaceTl() { if (!layer) return; tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, tl.width, tl.height); tg.drawImage(layer, 0, 0); tg.scale(tl._d, tl._d); tg.fillStyle = "#f4f4f6"; tg.fillRect(tl._x(S.t) - 0.75, 0, 1.5, 104); tl.setAttribute("aria-valuenow", Math.round((S.t / race.race.end) * 100)); }
 let towerT = 0;
 function tower() {
   if (!towerEls || performance.now() - towerT < 120) return; towerT = performance.now(); const n = S.A.t.length - 1;
@@ -349,6 +443,7 @@ let last = 0; let loop = function (now) { requestAnimationFrame(loop); const dt 
 let stateN = 0, sentKey = "", seenKey = "";
 function viewState() {
   const o = { n: stateN, show: S.scene, a: S.A.code, b: S.B.code };
+  if (S.scene === "race") { o.a = S.F; delete o.b; if (S.cam !== "orbit") o.camera = S.cam; if (!S.playing && S.t > 0) o.t = S.t.toFixed(1); return o; }
   if (S.scene === "car") { if (S.open?.h) o.part = S.open.h.id; else { if (S.sys !== "all") o.system = S.sys; if (S.xray && S.sys !== "power") o.skin = "xray"; } }
   else { if (S.cam !== "orbit") o.camera = S.cam; if (S.color !== "speed") o.color = S.color; if (S.scene === "lap" && S.cam !== "orbit" && S.follow === "B") o.follow = "b"; }
   if (!S.playing && S.t > 0) o.t = S.t.toFixed(2);
@@ -357,15 +452,15 @@ function viewState() {
 function applyState(q) {
   const has = (c) => P.drivers.some((d) => d.code === c); setDrivers(has(q.a) ? q.a : S.A.code, has(q.b) ? q.b : S.B.code);
   S.color = ["speed", "pedals", "gear", "gap"].includes(q.color) ? q.color : "speed"; paintTrack(); S.follow = q.follow === "b" ? "B" : "A"; S.sys = "all"; S.xray = 0; S.explode = 0;
-  enter(["car", "lap", "grid"].includes(q.show) ? q.show : "car", true);
+  enter(["car", "lap", "grid", "race"].includes(q.show) ? q.show : "car", true); if (S.scene === "race" && race.D.some((d) => d.code === q.a)) follow(q.a, true);
   if (S.scene === "car") { if (hotspots.some((h) => h.id === q.part)) openSpot(q.part); else { if (systems.some(([k]) => k === q.system)) { S.sys = q.system; S.xray = q.system === "power" ? 1 : 0; if (SYSCAM[S.sys]) flyTo(...near(SYSCAM[S.sys]), 0); } if (q.skin === "xray") S.xray = 1; } }
-  else if (["chase", "onboard", "heli"].includes(q.camera)) setCam(q.camera);
+  else if (["chase", "onboard", "heli"].includes(q.camera) && !(S.scene === "race" && q.camera === "onboard")) { setCam(q.camera); if (S.scene === "race") setRate(2); }
   const t = parseFloat(q.t); if (t > 0) { S.t = Math.min(t, endT()); S.playing = false; snap = true; }
   titles(); tools(); poke(120);
 }
 setInterval(() => { if (!P || hero0 || !stateN) return; const k = JSON.stringify(viewState()); if (k === seenKey && k !== sentKey) { sentKey = k; post("streamlit:setComponentValue", { value: JSON.parse(k), dataType: "json" }); } seenKey = k; }, 350);
 function post(type, d = {}) { parent.postMessage({ isStreamlitMessage: true, type, ...d }, "*"); }
 addEventListener("message", (e) => { if (e.source !== parent || e.data?.type !== "streamlit:render") return; const a = e.data.args || {}; if (a.mode === "hero") S.cam = "orbit"; if (a.data && (!P || P.id !== a.data.id || P.stamp !== a.data.stamp)) load(a.data); if (a.mode === "hero" && a.hero) heroMode(a.hero); if (a.state && P && a.state.n !== stateN) { stateN = a.state.n; applyState(a.state); } post("streamlit:setFrameHeight", { height: a.height || 780 }); });
-new ResizeObserver(size).observe(root); addEventListener("visibilitychange", () => poke(10)); Promise.all(["600", "800"].map((w) => document.fonts.load(`${w} 40px "Saira Extra Condensed"`))).then(() => { if (P) { setDrivers(S.A.code, S.B.code); } });
-window.__lab = { viewState, applyState, frameUp, heroMode, spin: (t) => { spinT = t; }, S, load, enter, openSpot, frame, setCam: (c) => { setCam(c); tools(); }, setDrivers, tour: (i) => { S.tour = i; tourStep(); }, stop: () => { loop = () => {}; }, cam, ctl, hero, R, poke, moments: () => S.moments, tools, paintTrack };
+new ResizeObserver(size).observe(root); addEventListener("visibilitychange", () => poke(10)); Promise.all([...["600", "800"].map((w) => document.fonts.load(`${w} 40px "Saira Extra Condensed"`)), document.fonts.load('12px "Titillium Web"')]).then(() => { if (P) { setDrivers(S.A.code, S.B.code); } });
+window.__lab = { follow, jump, setRate, get race() { return race; }, viewState, applyState, frameUp, heroMode, spin: (t) => { spinT = t; }, S, load, enter, openSpot, frame, setCam: (c) => { setCam(c); tools(); }, setDrivers, tour: (i) => { S.tour = i; tourStep(); }, stop: () => { loop = () => {}; }, cam, ctl, hero, R, poke, moments: () => S.moments, tools, paintTrack };
 size(); enter("car", true); if (!window.__noloop) requestAnimationFrame(loop); post("streamlit:componentReady", { apiVersion: 1 });

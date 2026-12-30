@@ -15,6 +15,7 @@ import streamlit as st
 
 _RUN = "_links_run"      # session key: what this run has registered
 _PAGE, _LAND, _BAR, _OUT = "_links_page", "_links_land", "_links_bar", "_links_out"
+_KEEP = "_links_keep"    # session key: selections on this page, because Streamlit forgets a widget that a run does not draw (closed tabs)
 _ACK = "_links_ack"      # session key: the address values already applied, so that Back and hand edits are noticed
 
 
@@ -27,7 +28,7 @@ def begin(page: str):
     ss = st.session_state
     ss[_RUN] = {}
     if ss.get(_PAGE) != page:
-        ss[_PAGE], ss[_LAND], ss[_ACK] = page, True, {}
+        ss[_PAGE], ss[_LAND], ss[_ACK], ss[_KEEP] = page, True, {}, {}
 
 
 def _incoming(param: str) -> tuple[bool, str | None]:
@@ -42,6 +43,9 @@ def _incoming(param: str) -> tuple[bool, str | None]:
 def _bind(key: str, param: str, default, parse, dump, valid, always: bool, parent=None):
     changed, raw = _incoming(param)
     ss = st.session_state
+    keep = ss.setdefault(_KEEP, {})
+    if key not in ss and key in keep:
+        ss[key] = keep[key]
     new = None
     if changed:
         new = parse(raw) if raw is not None else None
@@ -90,6 +94,7 @@ def span(key: str, param: str, lo: int, hi: int, default: tuple[int, int]):
 
 
 def tabs(labels: list[str], key: str, param: str = "tab"):
+    """Check tab.open before building a tab: only the one on screen should cost time."""
     choice(key, param, labels, always=False)
     return st.tabs(labels, key=key, on_change="rerun")
 
@@ -122,8 +127,10 @@ def flush() -> str:
     out = {}
     for param, (key, default, dump, always) in st.session_state.get(_RUN, {}).items():
         v = st.session_state.get(key, default) if key else None
-        if key and v is None:
-            continue
+        if key:
+            st.session_state.setdefault(_KEEP, {})[key] = v
+            if v is None:
+                continue
         if always or (key and v != default):
             text = dump(v)
             if text:

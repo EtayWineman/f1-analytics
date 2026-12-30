@@ -35,31 +35,32 @@ st.write("")
 ui.title(f"{year} season")
 tab_d, tab_c = links.tabs(["Drivers' championship", "Constructors' championship"], "season_tab")
 for tab, kind, top in [(tab_d, "driver", 10), (tab_c, "constructor", 10)]:
-    with tab:
-        sp = D.q("select * from marts.standings_progress where year = ? and kind = ? order by round", (year, kind))
-        if sp.empty:
-            st.info("No standings for this season.")
-            continue
-        final = sp[sp["round"] == sp["round"].max()].sort_values("position")
-        leaders = final.entity_id.head(top).tolist()
-        c1, c2 = st.columns([2.2, 1])
-        with c1:
-            fig = go.Figure()
-            seen = {}
-            for e in reversed(leaders):
-                s = sp[sp.entity_id == e]
-                col = s.color.iloc[0] or ui.MUTED
-                dash = "dot" if seen.get(col) else "solid"
-                seen[col] = True
-                fig.add_trace(go.Scatter(x=s["round"], y=s.points, name=s.name.iloc[0], mode="lines",
-                                         line=dict(color=col, width=3 if e == leaders[0] else 2, dash=dash),
-                                         customdata=s.race_slug, hovertemplate="%{fullData.name}<br>R%{x} %{customdata}: %{y:g} pts<extra></extra>"))
-            fig.update_layout(title="Points after each round", xaxis_title="Round", yaxis_title="Points", hovermode="x unified",
-                              legend=dict(orientation="v", x=1.01, y=1))
-            ui.show(fig, 440, key=f"prog_{kind}")
-        with c2:
-            tbl = final[["position", "name", "points"]].head(20).rename(columns={"position": "Pos", "name": "Name", "points": "Pts"})
-            st.dataframe(tbl, hide_index=True, width="stretch", height=440)
+    if tab.open:
+        with tab:
+            sp = D.q("select * from marts.standings_progress where year = ? and kind = ? order by round", (year, kind))
+            if sp.empty:
+                st.info("No standings for this season.")
+                continue
+            final = sp[sp["round"] == sp["round"].max()].sort_values("position")
+            leaders = final.entity_id.head(top).tolist()
+            c1, c2 = st.columns([2.2, 1])
+            with c1:
+                fig = go.Figure()
+                seen = {}
+                for e in reversed(leaders):
+                    s = sp[sp.entity_id == e]
+                    col = s.color.iloc[0] or ui.MUTED
+                    dash = "dot" if seen.get(col) else "solid"
+                    seen[col] = True
+                    fig.add_trace(go.Scatter(x=s["round"], y=s.points, name=s.name.iloc[0], mode="lines",
+                                             line=dict(color=col, width=3 if e == leaders[0] else 2, dash=dash),
+                                             customdata=s.race_slug, hovertemplate="%{fullData.name}<br>R%{x} %{customdata}: %{y:g} pts<extra></extra>"))
+                fig.update_layout(title="Points after each round", xaxis_title="Round", yaxis_title="Points", hovermode="x unified",
+                                  legend=dict(orientation="v", x=1.01, y=1))
+                ui.show(fig, 440, key=f"prog_{kind}")
+            with c2:
+                tbl = final[["position", "name", "points"]].head(20).rename(columns={"position": "Pos", "name": "Name", "points": "Pts"})
+                st.dataframe(tbl, hide_index=True, width="stretch", height=440)
 
 odds = D.q("select o.*, coalesce(d.name, c.name) as name, coalesce(dc.color, c.color) as color from marts.title_odds o "
            "left join staging.stg_drivers d on o.kind='driver' and d.driver_id=o.entity_id "

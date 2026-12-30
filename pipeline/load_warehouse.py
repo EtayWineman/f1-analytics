@@ -17,7 +17,15 @@ FASTF1_EMPTY = {
     "weather": "year INT, round INT, session VARCHAR, air_temp_c DOUBLE, track_temp_c DOUBLE, track_temp_max_c DOUBLE, humidity DOUBLE, rainfall BOOLEAN, wind_speed DOUBLE",
     "telemetry": "year INT, round INT, session VARCHAR, driver VARCHAR, lap_time_s DOUBLE, distance_m DOUBLE, speed DOUBLE, throttle DOUBLE, rpm DOUBLE, "
                  "x DOUBLE, y DOUBLE, gear TINYINT, brake BOOLEAN, drs BOOLEAN, time_s DOUBLE",
+    "messages": "year INT, round INT, session VARCHAR, t_s DOUBLE, category VARCHAR, flag VARCHAR, scope VARCHAR, driver_number DOUBLE, lap_number DOUBLE, message VARCHAR",
+    "pits": "year INT, round INT, session VARCHAR, t_s DOUBLE, driver_number DOUBLE, lap_number DOUBLE, lane_s DOUBLE, stop_s DOUBLE",
 }
+
+
+# Telemetry is most of the file the app downloads. Single precision and whole pedal/rpm/position steps are all the feed has.
+SLIM = {"telemetry": """* replace (distance_m::float as distance_m, round(speed, 1)::float as speed, round(throttle)::float as throttle, round(rpm)::float as rpm,
+                          round(x)::float as x, round(y)::float as y, round(time_s, 3)::float as time_s)"""}
+SORT = {"telemetry": " order by year, round, session, driver, distance_m"}
 
 
 def run() -> dict:
@@ -32,7 +40,8 @@ def run() -> dict:
         files = sorted((LAKE / "fastf1" / t).glob("*.parquet"))
         name = "ff1_" + t
         if files:
-            con.execute(f"CREATE OR REPLACE TABLE raw.{name} AS SELECT * FROM read_parquet('{(LAKE / 'fastf1' / t).as_posix()}/*.parquet', union_by_name=true)")
+            con.execute(f"CREATE OR REPLACE TABLE raw.{name} AS SELECT {SLIM.get(t, '*')} "
+                        f"FROM read_parquet('{(LAKE / 'fastf1' / t).as_posix()}/*.parquet', union_by_name=true){SORT.get(t, '')}")
         else:
             con.execute(f"CREATE OR REPLACE TABLE raw.{name} ({schema})")
         counts[name] = con.execute(f"SELECT count(*) FROM raw.{name}").fetchone()[0]

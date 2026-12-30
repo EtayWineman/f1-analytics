@@ -2,7 +2,7 @@
 @font-face{font-family:"Titillium Web";font-weight:600;src:url(TitilliumWeb-SemiBold.ttf)}
 body{margin:0;background:transparent;font:600 14px/1 "Titillium Web",system-ui,sans-serif;display:flex;justify-content:flex-end}
 button{all:unset;box-sizing:border-box;height:36px;padding:0 15px;display:inline-flex;align-items:center;gap:8px;color:#f4f4f6;background:#1f1f27;border:1px solid #3a3a47;border-radius:8px;cursor:pointer;transition:background .2s,color .2s}
-button:hover{border-color:#77778a}button:focus-visible{outline:2px solid #7fb2ff;outline-offset:-2px}button.ok{background:#f4f4f6;color:#15151e}
+button[hidden]{display:none}button:hover{border-color:#77778a}button:focus-visible{outline:2px solid #7fb2ff;outline-offset:-2px}button.ok{background:#f4f4f6;color:#15151e}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 input{height:34px;width:100%;box-sizing:border-box;background:#1f1f27;color:#f4f4f6;border:1px solid #77778a;border-radius:8px;padding:0 10px;font:inherit}
 </style></head><body><button id="b" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="p"/></svg><span id="t" aria-live="polite">Copy link</span></button><script>
@@ -11,10 +11,12 @@ const b=document.getElementById("b"),t=document.getElementById("t"),p=document.g
 const post=(type,d={})=>parent.postMessage({isStreamlitMessage:true,type,...d},"*");
 // The app may itself sit in a frame (Streamlit Community Cloud serves it under /~/+/): share the outer page's path with the app's own selections.
 function address(){const u=new URL(parent.location.href);u.pathname=u.pathname.replace(/^\/~\/\+/,"")||"/";u.hash="";u.search=query;return u.toString()}
+// Fetch the app's heavy files once the page is idle, so they are in the browser's cache before a page needs them.
+let warmed=false;function warm(files){if(warmed||!files.length||navigator.connection?.saveData)return;warmed=true;setTimeout(()=>files.forEach(f=>{const l=document.createElement("link");l.rel="prefetch";l.as="script";if(f.startsWith("static/"))l.crossOrigin="";l.href=new URL("../../"+f,location.href);document.head.append(l)}),1200)}
 let query="",timer;function done(){t.textContent="Copied";p.setAttribute("d",OK);b.className="ok";clearTimeout(timer);timer=setTimeout(()=>{t.textContent="Copy link";p.setAttribute("d",LINK);b.className=""},1800)}
 b.onclick=async()=>{const url=address();
   if(navigator.share&&matchMedia("(pointer:coarse)").matches){try{await navigator.share({title:parent.document.title,url});return}catch(e){if(e.name==="AbortError")return}}
   try{await navigator.clipboard.writeText(url);return done()}catch(e){}
   const i=document.createElement("input");i.value=url;i.readOnly=true;document.body.append(i);i.select();const ok=document.execCommand("copy");if(ok){i.remove();done()}else{b.hidden=true;i.setAttribute("aria-label","Link to this view")}};
-addEventListener("message",e=>{if(e.data?.type==="streamlit:render"){query=e.data.args.query||"";post("streamlit:setFrameHeight",{height:38})}});post("streamlit:componentReady",{apiVersion:1});
+addEventListener("message",e=>{if(e.data?.type==="streamlit:render"){const a=e.data.args;query=a.query||"";b.hidden=a.button===false;warm(a.warm||[]);post("streamlit:setFrameHeight",{height:b.hidden?0:38})}});post("streamlit:componentReady",{apiVersion:1});
 </script></body></html>
