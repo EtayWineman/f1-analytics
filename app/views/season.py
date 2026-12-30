@@ -95,7 +95,7 @@ if not last.empty:
              for (_, r), place in zip(pod.iterrows(), ["Winner", "Second", "Third"])], paint=False)
     with st.expander("Full classification"):
         st.dataframe(res.drop(columns=["constructor_color", "race_time_s"]).rename(columns=str.title), hide_index=True, width="stretch")
-    st.page_link("views/race.py", label="Open this race in the Race explorer")
+    st.page_link("views/race.py", label="Open this race in Races", query_params={"year": str(year), "round": str(int(last["round"].iloc[0]))})
 
 fc = D.q("select * from marts.next_race_forecast order by pred_position") if year == years[0] else None
 if fc is not None and not fc.empty:

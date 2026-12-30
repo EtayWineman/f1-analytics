@@ -31,4 +31,6 @@ except BaseException as e:
     if type(e).__name__ == "StopException":        # st.stop() ends a page early but normally; other exits are reruns or errors
         ui.share(links.flush())
     raise
-ui.share(links.flush())
+query = links.flush()
+if nav.url_path:                                   # the landing page has nothing to select
+    ui.share(query)
