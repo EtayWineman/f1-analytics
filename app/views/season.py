@@ -1,15 +1,17 @@
 """Season overview: champions, standings race, title odds, latest race, next race forecast."""
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 ui.page("Season", "The championship race, round by round", "season")
 meta = D.meta()
 ui.freshness(meta)
 
 years = D.seasons()
-year = st.selectbox("Season", years, index=0, key="season_year")
+links.choice("season_year", "year", years, name=str)
+year = st.selectbox("Season", years, key="season_year")
 
 ds = D.q("select * from marts.driver_season where year = ? order by coalesce(championship_position, 999), championship_points desc", (year,))
 cs = D.q("select * from marts.constructor_season where year = ? order by coalesce(championship_position, 999), championship_points desc", (year,))
@@ -30,7 +32,8 @@ ui.kpis([
 ])
 st.write("")
 
-tab_d, tab_c = st.tabs(["Drivers' championship", "Constructors' championship"])
+ui.title(f"{year} season")
+tab_d, tab_c = links.tabs(["Drivers' championship", "Constructors' championship"], "season_tab")
 for tab, kind, top in [(tab_d, "driver", 10), (tab_c, "constructor", 10)]:
     with tab:
         sp = D.q("select * from marts.standings_progress where year = ? and kind = ? order by round", (year, kind))
@@ -56,7 +59,7 @@ for tab, kind, top in [(tab_d, "driver", 10), (tab_c, "constructor", 10)]:
             ui.show(fig, 440, key=f"prog_{kind}")
         with c2:
             tbl = final[["position", "name", "points"]].head(20).rename(columns={"position": "Pos", "name": "Name", "points": "Pts"})
-            st.dataframe(tbl, hide_index=True, use_container_width=True, height=440)
+            st.dataframe(tbl, hide_index=True, width="stretch", height=440)
 
 odds = D.q("select o.*, coalesce(d.name, c.name) as name, coalesce(dc.color, c.color) as color from marts.title_odds o "
            "left join staging.stg_drivers d on o.kind='driver' and d.driver_id=o.entity_id "
@@ -67,6 +70,7 @@ odds = D.q("select o.*, coalesce(d.name, c.name) as name, coalesce(dc.color, c.c
 if not odds.empty:
     st.subheader("How the title race unfolded")
     st.caption("Chance of winning the championship after each round, from 4,000 simulated finishes of the remaining races (see Predictions for the method).")
+    links.choice("odds_kind", "odds", ["driver", "constructor"], always=False)
     kind = st.radio("Championship", ["driver", "constructor"], horizontal=True, format_func=lambda k: "Drivers" if k == "driver" else "Constructors", key="odds_kind")
     o = odds[odds.kind == kind]
     keep = o.groupby("entity_id").p_title.max().loc[lambda s: s >= 0.03].index
@@ -85,14 +89,12 @@ if not last.empty:
     rk = int(last.race_key.iloc[0])
     res = D.q("select position, driver_name, constructor_name, constructor_color, grid, points, reason_retired, race_time_s "
               "from marts.fct_results where race_key = ? and session='R' order by position nulls last, laps desc", (rk,))
-    st.markdown(f"**{last.official_name.iloc[0]}** · {last.race_date.iloc[0]:%d %B %Y}")
+    st.markdown(f"**{last.official_name.iloc[0]}** · {last.race_date.iloc[0]:%B %d, %Y}")
     pod = res.head(3)
-    cols = st.columns(3)
-    for c, (_, r), lab in zip(cols, pod.iterrows(), ["Winner", "Second", "Third"]):
-        c.markdown(f'<div class="kpi" style="--c:{r.constructor_color}"><div class="v">{r.driver_name}</div>'
-                   f'<div class="l">{lab} · {r.constructor_name} · from P{int(r.grid) if r.grid == r.grid else "–"}</div></div>', unsafe_allow_html=True)
+    ui.kpis([(r.driver_name, f"{place} · {r.constructor_name} · from P{int(r.grid)}" if pd.notna(r.grid) else f"{place} · {r.constructor_name}", r.constructor_color)
+             for (_, r), place in zip(pod.iterrows(), ["Winner", "Second", "Third"])], paint=False)
     with st.expander("Full classification"):
-        st.dataframe(res.drop(columns=["constructor_color", "race_time_s"]).rename(columns=str.title), hide_index=True, use_container_width=True)
+        st.dataframe(res.drop(columns=["constructor_color", "race_time_s"]).rename(columns=str.title), hide_index=True, width="stretch")
     st.page_link("views/race.py", label="Open this race in the Race explorer")
 
 fc = D.q("select * from marts.next_race_forecast order by pred_position") if year == years[0] else None

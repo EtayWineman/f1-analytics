@@ -3,21 +3,24 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 ui.page("Car and strategy", "Development, speed, tires, pit stops, reliability and weather", "strategy")
 years = D.seasons()
+links.choice("sc_year", "year", years, name=str)
 year = st.selectbox("Season", years, key="sc_year")
 cs = D.q("select constructor_id, constructor_name, color, championship_position from marts.constructor_season where year = ? order by championship_position", (year,))
 colors = dict(zip(cs.constructor_name, cs.color))
 
-t1, t2, t3, t4, t5, t6 = st.tabs(["Car development", "Speed profile", "Tire degradation", "Pit crews", "Reliability", "Weather"])
+t1, t2, t3, t4, t5, t6 = links.tabs(["Car development", "Speed profile", "Tire degradation", "Pit crews", "Reliability", "Weather"], "sc_tab")
 
 with t1:
     qg = D.q("select * from marts.quali_gap_by_race where year = ? and gap_to_pole_pct < 3 order by round", (year,))
     teams = cs.constructor_id.tolist()
-    sel = st.multiselect("Teams", teams, default=teams[:5], format_func=dict(zip(cs.constructor_id, cs.constructor_name)).get, key="sc_teams")
-    smooth = st.toggle("Three-race rolling average", value=True, key="sc_smooth")
+    links.many("sc_teams", "teams", teams, teams[:5], name=str, always=False, parent=year)
+    sel = st.multiselect("Teams", teams, format_func=dict(zip(cs.constructor_id, cs.constructor_name)).get, key="sc_teams")
+    links.flag("sc_smooth", "smooth", True)
+    smooth = st.toggle("Three-race rolling average", key="sc_smooth")
     fig = go.Figure()
     for t in sel:
         s = qg[qg.constructor_id == t].sort_values("round")
@@ -54,7 +57,8 @@ with t3:
     if deg is None or deg.empty:
         ui.no_laps_note()
     else:
-        comp = st.radio("Compound", ["SOFT", "MEDIUM", "HARD"], index=1, horizontal=True, key="sc_comp")
+        links.choice("sc_comp", "compound", ["SOFT", "MEDIUM", "HARD"], "MEDIUM", always=False)
+        comp = st.radio("Compound", ["SOFT", "MEDIUM", "HARD"], horizontal=True, key="sc_comp")
         d = deg[(deg.compound == comp) & deg.deg_s_per_lap.between(-0.2, 0.4)]
         order = d.groupby("team").deg_s_per_lap.median().sort_values().index
         tc = D.q("select team, any_value(team_color) c from raw.ff1_results where year = ? group by 1", (year,)).set_index("team").c.to_dict()
@@ -150,5 +154,5 @@ on intermediates or full wets; a few drops on the sensor are not enough.""")
                      .rename(columns={"driver_name": "Driver", "wet_races": "Wet races", "wet_beat_rate": "Beat teammate (wet)",
                                       "dry_beat_rate": "Beat teammate (dry)", "wet_edge": "Wet edge", "wet_places_gained": "Places gained (wet)",
                                       "dry_places_gained": "Places gained (dry)"}),
-                     hide_index=True, use_container_width=True,
+                     hide_index=True, width="stretch",
                      column_config={c: st.column_config.NumberColumn(format="percent") for c in ["Beat teammate (wet)", "Beat teammate (dry)", "Wet edge"]})

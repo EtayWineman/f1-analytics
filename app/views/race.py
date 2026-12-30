@@ -4,7 +4,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 
 def _brake_zones(dist, brake):
@@ -20,8 +20,10 @@ def _brake_zones(dist, brake):
 ui.page("Races", "Every Grand Prix since 1950, down to the lap", "race")
 years = D.seasons()
 c1, c2 = st.columns([1, 3])
+links.choice("race_year", "year", years, name=str)
 year = c1.selectbox("Season", years, key="race_year")
 races = D.q("select distinct round, race_key, official_name, race_slug, race_date from marts.fct_results where year = ? and session='R' order by round", (year,))
+links.choice("race_round", "round", races["round"].tolist()[::-1], name=str, parent=year)
 rnd = c2.selectbox("Grand Prix", races["round"].tolist()[::-1], format_func=lambda r: f"R{r} · {races.set_index('round').loc[r, 'official_name']}", key="race_round")
 race = races.set_index("round").loc[rnd]
 rk = int(race.race_key)
@@ -42,7 +44,7 @@ items = [(win.driver_name, f"Winner · {win.constructor_name} · from P{int(win.
 if pole is not None:
     items.append((pole.driver_name, f"Pole · {ui.fmt_lap(pole.best_s)}", pole.color))
 if not fl.empty:
-    items.append((fl.name.iloc[0], f"Fastest lap · {fl.time.iloc[0]} (lap {int(fl.lap.iloc[0])})", None))
+    items.append((fl.name.iloc[0], f"Fastest lap · {fl.time.iloc[0]}" + (f" (lap {int(fl.lap.iloc[0])})" if fl.lap.iloc[0] == fl.lap.iloc[0] else ""), None))
 items.append((f"{int((res.reason_retired.notna()).sum())}", "Retirements", None))
 if not w.empty:
     items.append((f"{w.track_temp_c.iloc[0]:.0f}°C", f"Track · air {w.air_temp_c.iloc[0]:.0f}°C" + (" · rain" if w.rainfall.iloc[0] else ""), None))
@@ -50,14 +52,17 @@ ui.kpis(items)
 st.write("")
 
 laps_ok = D.has_laps(year) and D.q("select count(*) n from raw.ff1_laps where year=? and round=? and session='R'", (year, rnd)).n.iloc[0] > 0
-tabs = st.tabs(["Results", "Qualifying", "Lap chart & gaps", "Strategy & pace", "Telemetry", "Weekend"])
+ui.title(f"{race.official_name}")
+if D.q("select count(*) n from raw.ff1_telemetry where year = ? and round = ?", (year, rnd)).n.iloc[0]:
+    st.page_link("views/lab.py", label="Watch this weekend's fastest laps in the 3D Lab", query_params={"year": str(year), "round": str(rnd)})
+tabs = links.tabs(["Results", "Qualifying", "Lap chart & gaps", "Strategy & pace", "Telemetry", "Weekend"], "race_tab")
 
 with tabs[0]:
     c1, c2 = st.columns([1.1, 1])
     with c1:
         t = res.assign(Pos=res.position_text, Grid=res.grid, Driver=res.driver_name, Team=res.constructor_name, Laps=res.laps,
                        Time=res.race_time_s.map(lambda s: ui.fmt_lap(s) if s == s else ""), Pts=res.points, Status=res.reason_retired.fillna("Finished"))
-        st.dataframe(t[["Pos", "Grid", "Driver", "Team", "Laps", "Time", "Pts", "Status"]], hide_index=True, use_container_width=True, height=560)
+        st.dataframe(t[["Pos", "Grid", "Driver", "Team", "Laps", "Time", "Pts", "Status"]], hide_index=True, width="stretch", height=560)
     with c2:
         fin = res.dropna(subset=["position"])
         fin = fin[fin.grid > 0]
@@ -91,7 +96,7 @@ with tabs[1]:
         ui.show(fig, max(360, 24 * len(qq) + 80), key="qgap")
         st.dataframe(qq.assign(Q1=qq.q1_s.map(ui.fmt_lap), Q2=qq.q2_s.map(ui.fmt_lap), Q3=qq.q3_s.map(ui.fmt_lap))
                      [["position", "driver_name", "team", "Q1", "Q2", "Q3"]].rename(columns={"position": "Pos", "driver_name": "Driver", "team": "Team"}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
 
 laps = D.q("""select l.*, r.team_color from raw.ff1_laps l left join raw.ff1_results r using (year, round, session, driver)
               where l.year = ? and l.round = ? and l.session = 'R' order by driver, lap_number""", (year, rnd)) if laps_ok else pd.DataFrame()
@@ -121,7 +126,8 @@ with tabs[2]:
         lead = laps.groupby("lap_number").end_s.min()
         laps["gap_s"] = laps.end_s - laps.lap_number.map(lead)
         top = order[:8]
-        sel = st.multiselect("Drivers in the gap chart", order, default=top, key="gap_drv")
+        links.many("gap_drv", "gaps", order, top, name=str, always=False, parent=rk)
+        sel = st.multiselect("Drivers in the gap chart", order, key="gap_drv")
         fig = go.Figure()
         for d in sel:
             s = laps[laps.driver == d]
@@ -171,16 +177,20 @@ with tabs[3]:
             ui.show(fig, 380, key="deg")
 
 with tabs[4]:
-    tel_ok = laps_ok and D.q("select count(*) n from raw.ff1_telemetry where year=? and round=?", (year, rnd)).n.iloc[0] > 0
+    with_tel = D.q("select session from raw.ff1_telemetry where year=? and round=? group by 1 having count(distinct driver) > 1 order by 1", (year, rnd)).session.tolist()
+    tel_ok = laps_ok and bool(with_tel)
     if not tel_ok:
         ui.no_laps_note()
     else:
         c1, c2, c3 = st.columns(3)
-        ses = c1.radio("Session", ["Q", "R"], horizontal=True, format_func=lambda s: "Qualifying" if s == "Q" else "Race", key="tel_s")
+        links.choice("tel_s", "session", with_tel, always=tabs[4].open)
+        ses = c1.radio("Session", with_tel, horizontal=True, format_func=lambda s: "Qualifying" if s == "Q" else "Race", key="tel_s")
         avail = D.q("select driver, min(lap_time_s) t from raw.ff1_telemetry where year=? and round=? and session=? group by 1 order by t", (year, rnd, ses))
         drv = avail.driver.tolist()
-        a = c2.selectbox("Driver A", drv, index=0, key="tel_a")
-        b = c3.selectbox("Driver B", drv, index=min(1, len(drv) - 1), key="tel_b")
+        links.choice("tel_a", "a", drv, name=str, always=tabs[4].open, parent=(rk, ses))
+        links.choice("tel_b", "b", drv, drv[min(1, len(drv) - 1)], name=str, always=tabs[4].open, parent=(rk, ses))
+        a = c2.selectbox("Driver A", drv, key="tel_a")
+        b = c3.selectbox("Driver B", drv, key="tel_b")
         tl = D.q("select * from raw.ff1_telemetry where year=? and round=? and session=? and driver in (?, ?) order by driver, distance_m", (year, rnd, ses, a, b))
         ta, tb = tl[tl.driver == a], tl[tl.driver == b]
         tcol = D.q("select driver, team_color from raw.ff1_results where year=? and round=? and session=? and driver in (?,?)", (year, rnd, ses, a, b)).set_index("driver").team_color.to_dict()
@@ -274,5 +284,5 @@ with tabs[5]:
              "left join staging.stg_constructors c using (constructor_id) where p.race_key = ? order by pit_lane_s", (rk,))
     if not ps.empty:
         st.markdown("**Pit stops (pit-lane time)**")
-        st.dataframe(ps.drop(columns="color").rename(columns=str.title), hide_index=True, use_container_width=True, height=300)
+        st.dataframe(ps.drop(columns="color").rename(columns=str.title), hide_index=True, width="stretch", height=300)
 

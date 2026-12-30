@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent))
-from lib import data as D, ui  # noqa: E402
+from lib import data as D, links, ui  # noqa: E402
 
 st.set_page_config(page_title="F1 Analytics", page_icon=str(Path(__file__).parent / "static" / "favicon.svg"), layout="wide", initial_sidebar_state="auto")
 
@@ -19,9 +19,16 @@ nav = st.navigation([st.Page(f"views/{f}.py", title=t, icon=f":material/{m}:", u
 st.markdown(ui.CSS, unsafe_allow_html=True)
 st.markdown(ui.shell([(i, u) for _, _, u, i, _ in PAGES], nav.url_path), unsafe_allow_html=True)
 teams = D.current_teams()
-with st.sidebar, st.popover("Livery", use_container_width=True):
+with st.sidebar, st.popover("Livery", width="stretch"):
     pick = st.radio("Paint the app", ["Follow the page"] + teams.constructor_name.tolist(), key="livery_team",
                     captions=["Uses the driver, team or winner on screen"] + [""] * len(teams))
 st.session_state["livery_pin"] = None if pick == "Follow the page" else teams.set_index("constructor_name").color[pick]
 ui.livery(teams.color.iloc[0])          # the championship leader's color until a page sets its own
-nav.run()
+links.begin(nav.url_path)
+try:
+    nav.run()
+except BaseException as e:
+    if type(e).__name__ == "StopException":        # st.stop() ends a page early but normally; other exits are reruns or errors
+        ui.share(links.flush())
+    raise
+ui.share(links.flush())

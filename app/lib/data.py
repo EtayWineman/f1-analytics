@@ -41,7 +41,15 @@ def q(sql: str, params: tuple | None = None) -> pd.DataFrame:
     """Run a read-only query; results are cached for an hour."""
     cur = connection().cursor()
     args = [p.item() if hasattr(p, "item") else p for p in params] if params else None   # numpy scalars -> Python
-    return cur.execute(sql, args).df()
+    df = cur.execute(sql, args).df()
+    # DuckDB returns pandas' nullable types, whose missing value raises in comparisons. Use plain numbers with NaN.
+    for col, dtype in df.dtypes.items():
+        if isinstance(dtype, pd.api.extensions.ExtensionDtype) and pd.api.types.is_numeric_dtype(dtype):
+            if pd.api.types.is_bool_dtype(dtype):
+                df[col] = df[col].astype(object).where(df[col].notna(), None) if df[col].isna().any() else df[col].astype(bool)
+            else:
+                df[col] = df[col].astype(float) if df[col].isna().any() else df[col].astype(dtype.numpy_dtype)
+    return df
 
 
 def has_laps(year: int | None = None) -> bool:

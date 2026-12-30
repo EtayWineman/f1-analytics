@@ -3,10 +3,10 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 ui.page("Predictions", "Driver ratings, title odds, and how often the forecast is right", "ratings")
-t1, t2, t3, t4 = st.tabs(["Driver ratings", "Title odds", "Next race forecast", "Forecast scorecard"])
+t1, t2, t3, t4 = links.tabs(["Driver ratings", "Title odds", "Next race forecast", "Forecast scorecard"], "rt_tab")
 
 with t1:
     st.markdown("""**How it works.** A driver is only ever measured against the one rival with identical equipment: his teammate.
@@ -16,7 +16,9 @@ links the whole grid and every era into one scale.""")
     r = D.q("select * from marts.driver_ratings where comparisons >= 40")
     years = D.seasons()
     c1, c2 = st.columns([1, 1])
-    view = c1.radio("Leaderboard", ["Current grid", "All-time peak", "Active in a season"], horizontal=True, key="rt_view")
+    boards = ["Current grid", "All-time peak", "Active in a season"]
+    links.choice("rt_view", "list", boards, always=False)
+    view = c1.radio("Leaderboard", boards, horizontal=True, key="rt_view")
     if view == "Current grid":
         lb = r[r.last_season == years[0]].sort_values("rating", ascending=False)
         val, lab = "rating", "Rating now"
@@ -24,6 +26,7 @@ links the whole grid and every era into one scale.""")
         lb = r.sort_values("peak_rating", ascending=False).head(30)
         val, lab = "peak_rating", "Peak rating"
     else:
+        links.choice("rt_year", "in", years, name=str, always=t1.open)
         y = c2.selectbox("Season", years, key="rt_year")
         ids = D.q("select distinct driver_id from marts.driver_season where year = ?", (y,)).driver_id
         hist = D.q("select driver_id, arg_max(rating, race_key) as rating_then from marts.driver_rating_history where year = ? group by 1", (y,))
@@ -45,6 +48,8 @@ Plackett–Luce model, and each simulated season gets its own form swing per dri
 Teams are simulated from their average weekend score and its spread. Available from 2014.""")
     yrs = D.q("select distinct year from marts.title_odds order by year desc").year.tolist()
     c1, c2 = st.columns(2)
+    links.choice("to_year", "year", yrs, name=str, always=t2.open)
+    links.choice("to_kind", "odds", ["driver", "constructor"], always=False)
     y = c1.selectbox("Season", yrs, key="to_year")
     kind = c2.radio("Championship", ["driver", "constructor"], horizontal=True, format_func=lambda k: "Drivers" if k == "driver" else "Constructors", key="to_kind")
     o = D.q("select o.*, coalesce(d.name, c.name) as name, coalesce(dc.color, c.color) as color from marts.title_odds o "
@@ -107,7 +112,8 @@ with t4:
 the real qualifying result. It is measured against two simpler rules: *recent form only* (the same model without the track-type term) and
 *repeat last race's order*. Weights were picked on {int(wt.train_from)}–{int(wt.train_to)}; the seasons after that are **out of sample**,
 the honest test.""")
-    oos = st.toggle(f"Out-of-sample seasons only ({int(wt.train_to) + 1} onward)", value=True, key="fs_oos")
+    links.flag("fs_oos", "unseen", True)
+    oos = st.toggle(f"Out-of-sample seasons only ({int(wt.train_to) + 1} onward)", key="fs_oos")
     s = sc[sc.out_of_sample] if oos else sc
     agg = s.groupby("model").agg(rho=("spearman", "mean"), mae=("mae_positions", "mean"), pole=("pole_hit", "mean"),
                                  top3=("top3_hits", "mean"), races=("race_key", "nunique"))
@@ -144,9 +150,11 @@ and calls the pole-sitter {m.pole:.0%} of the time against {b.pole:.0%}.
 - Hardest season to call: **{int(per.idxmin())}** ({per.min():.2f}); easiest: **{int(per.idxmax())}** ({per.max():.2f}).""")
     yrs = sorted(s.year.unique(), reverse=True)
     c1, c2 = st.columns([1, 3])
+    links.choice("fs_year", "test", yrs, name=str, always=t4.open)
     y = c1.selectbox("Season", yrs, key="fs_year")
     rr = D.q("""select b.round, r.official_name from marts.forecast_backtest b join staging.stg_races r using (race_key)
                 where b.year = ? group by all order by round""", (y,))
+    links.choice("fs_round", "round", rr["round"].tolist()[::-1], name=str, always=t4.open, parent=y)
     rd = c2.selectbox("Race", rr["round"].tolist()[::-1], format_func=lambda r: f"R{r} · {rr.set_index('round').loc[r, 'official_name']}", key="fs_round")
     det = D.q("""select b.*, d.abbreviation code, d.name, c.color from marts.forecast_backtest b
                  left join staging.stg_drivers d using (driver_id) left join staging.stg_constructors c using (constructor_id)

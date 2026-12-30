@@ -3,15 +3,21 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 ui.page("Teams", "History, pace, reliability and pit crews", "teams")
 
 career = D.q("select * from marts.constructor_career order by last_season desc, points desc")
 years = D.seasons()
 c1, c2, c3 = st.columns([1, 1.2, 2.6])
+links.choice("team_mode", "view", ["Profile", "Compare"])
 mode = c1.radio("View", ["Profile", "Compare"], horizontal=True, key="team_mode")
-scope = c2.selectbox("Teams from", ["Current grid", "All teams"] + [str(y) for y in years[:40]], key="team_scope")
+scopes = ["Current grid", "All teams"] + [str(y) for y in years[:40]]
+want = set((links.asked("team") or links.asked("teams") or "").split(",")) & set(career.constructor_id)
+if want and not links.asked("from") and "team_scope" not in st.session_state and not want <= set(career[career.last_season == years[0]].constructor_id):
+    st.session_state["team_scope"] = "All teams"
+links.choice("team_scope", "from", scopes, always=False)
+scope = c2.selectbox("Teams from", scopes, key="team_scope")
 if scope == "Current grid":
     pool = career[career.last_season == years[0]]
 elif scope == "All teams":
@@ -23,14 +29,16 @@ label = dict(zip(pool.constructor_id, pool.constructor_name + " (" + pool.first_
 ids = list(label)
 
 if mode == "Profile":
-    tid = c3.selectbox("Team", ids, format_func=label.get, index=ids.index("red-bull") if "red-bull" in ids else 0, key="team_one")
+    links.choice("team_one", "team", ids, "red-bull" if "red-bull" in ids else ids[0], name=str)
+    tid = c3.selectbox("Team", ids, format_func=label.get, key="team_one")
     c = career.set_index("constructor_id").loc[tid]
     col = c.color
     ui.kpis([(f"{int(c.titles)}", "Constructors' titles", col), (f"{int(c.wins)}", "Wins", col), (f"{int(c.poles)}", "Poles", col),
              (f"{int(c.podiums)}", "Podiums", col), (f"{int(c.one_twos)}", "One-twos", col), (f"{int(c.races)}", "Races", col),
              (f"{c.first_season}–{c.last_season}", "Seasons", col)])
     cs = D.q("select * from marts.constructor_season where constructor_id = ? order by year", (tid,))
-    t1, t2, t3, t4 = st.tabs(["History", "Season detail", "Reliability & pit crew", "Drivers"])
+    ui.title(label[tid].split(" (")[0])
+    t1, t2, t3, t4 = links.tabs(["History", "Season detail", "Reliability & pit crew", "Drivers"], "team_tab")
     with t1:
         fig = go.Figure()
         fig.add_trace(go.Bar(x=cs.year, y=cs.wins, name="Wins", marker_color=col,
@@ -48,6 +56,7 @@ if mode == "Profile":
         fig.update_layout(title="Typical qualifying gap to pole, best car (median per season)", yaxis=dict(title="% off pole", autorange="reversed"))
         ui.show(fig, 300, key="team_qgap")
     with t2:
+        links.choice("team_season", "season", cs.year.tolist()[::-1], name=str, always=t2.open, parent=tid)
         y = st.selectbox("Season", cs.year.tolist()[::-1], key="team_season")
         qg = D.q("select q.round, r.race_slug, q.gap_to_pole_pct, q.best_position from marts.quali_gap_by_race q join staging.stg_races r using (race_key) "
                  "where q.constructor_id = ? and q.year = ? order by q.round", (tid, y))
@@ -64,7 +73,7 @@ if mode == "Profile":
         ui.show(fig, 380, key="team_season_chart")
         grid = rs[rs.session == "R"].pivot_table(index="driver_name", columns="round", values="position", aggfunc="first")
         st.caption("Finishing positions (blank = did not finish)")
-        st.dataframe(grid, use_container_width=True)
+        st.dataframe(grid, width="stretch")
     with t3:
         rel = cs[cs.year >= 1980]
         fig = go.Figure(go.Bar(x=rel.year, y=rel.mechanical_dnf_pct, marker_color=col,
@@ -86,12 +95,13 @@ if mode == "Profile":
                     from marts.driver_season ds join (select distinct year, driver_id from marts.fct_results where constructor_id = ?) x using (year, driver_id)
                     order by year desc, championship_points desc""", (tid,))
         st.dataframe(dr.rename(columns={"year": "Season", "driver_name": "Driver", "championship_points": "Points (season)", "wins": "Wins",
-                                        "championship_position": "Pos"}), hide_index=True, use_container_width=True)
+                                        "championship_position": "Pos"}), hide_index=True, width="stretch")
         st.caption("Season totals include points scored for other teams in the same year.")
 
 else:
     default = [t for t in ["red-bull", "mclaren", "mercedes", "ferrari"] if t in ids][:2] or ids[:2]
-    sel = c3.multiselect("Teams (2–4)", ids, default=default, format_func=label.get, max_selections=4, key="team_many")
+    links.many("team_many", "teams", ids, default, 4, name=str)
+    sel = c3.multiselect("Teams (2–4)", ids, format_func=label.get, max_selections=4, key="team_many")
     if len(sel) < 2:
         st.info("Pick at least two teams.")
         st.stop()
@@ -101,14 +111,19 @@ else:
     if len(set(colors.values())) < len(colors):   # same livery color: fall back to the comparison palette
         colors = {t: ui.COMPARE[i] for i, t in enumerate(sel)}
     st.dataframe(cc.set_index("constructor_name")[["titles", "wins", "podiums", "poles", "one_twos", "races", "points", "first_season"]]
-                 .rename(columns=lambda s: s.replace("_", " ").capitalize()).T, use_container_width=True)
+                 .rename(columns=lambda s: s.replace("_", " ").capitalize()).T, width="stretch")
     cs = D.q(f"select * from marts.constructor_season where constructor_id in ({','.join(['?'] * len(sel))}) order by year", tuple(sel))
     first = int(cs.groupby("constructor_id").year.min().max())
-    yr = st.slider("Seasons", int(cs.year.min()), int(cs.year.max()), (max(first, int(cs.year.max()) - 15), int(cs.year.max())), key="team_years")
+    lo, hi = int(cs.year.min()), int(cs.year.max())
+    links.span("team_years", "years", lo, hi, (max(first, hi - 15), hi))
+    yr = st.slider("Seasons", lo, hi, key="team_years")
     cs = cs[cs.year.between(*yr)]
-    t1, t2, t3 = st.tabs(["Results", "Pace", "Reliability & pit crew"])
+    ui.title(" vs ".join(label[t].split(" (")[0] for t in sel))
+    t1, t2, t3 = links.tabs(["Results", "Pace", "Reliability & pit crew"], "team_cmp_tab")
     with t1:
-        m = st.selectbox("Metric", ["championship_position", "championship_points", "wins", "podiums", "poles", "one_twos"],
+        metrics = ["championship_position", "championship_points", "wins", "podiums", "poles", "one_twos"]
+        links.choice("team_cmp_metric", "metric", metrics, always=False)
+        m = st.selectbox("Metric", metrics,
                          format_func=lambda s: s.replace("_", " ").capitalize(), key="team_cmp_metric")
         fig = go.Figure()
         for t in sel:
@@ -124,7 +139,9 @@ else:
         fig.update_layout(title="Median qualifying gap to pole (lower is faster)", yaxis=dict(title="% off pole", autorange="reversed"), hovermode="x unified")
         ui.show(fig, 360, key="team_cmp_pace")
         last = int(cs.year.max())
-        y = st.selectbox("Race-by-race in", sorted(cs.year.unique())[::-1], key="team_cmp_y")
+        ys = sorted(int(v) for v in cs.year.unique())[::-1]
+        links.choice("team_cmp_y", "season", ys, name=str, always=t2.open)
+        y = st.selectbox("Race-by-race in", ys, key="team_cmp_y")
         qg = D.q(f"select * from marts.quali_gap_by_race where year = ? and constructor_id in ({','.join(['?'] * len(sel))}) order by round", (y, *sel))
         fig = go.Figure()
         for t in sel:

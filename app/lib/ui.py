@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import plotly.graph_objects as go
 import plotly.io as pio
+from pathlib import Path
+
 import streamlit as st
+import streamlit.components.v1 as components
 
 from lib import icons
 
@@ -29,7 +32,7 @@ CSS = """
 @property --livery { syntax: "<color>"; inherits: true; initial-value: #E10600; }
 @property --n { syntax: "<integer>"; inherits: false; initial-value: 0; }
 :root { --panel: #1F1F27; --line: #30303B; --chalk: #F4F4F6; --mut: #A9A9B4; --disp: "Saira Extra Condensed", "Titillium Web", sans-serif; transition: --livery .7s ease; }
-.stMainBlockContainer { padding: 2rem 3rem 4rem; max-width: 1560px; }
+.stMainBlockContainer { position: relative; padding: 2rem 3rem 4rem; max-width: 1560px; }
 [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style) { display: none; }
 [data-testid="stHeader"] { background: transparent; height: 2.2rem; }
 .stMain h2, .stMain h3 { font-family: var(--disp); font-weight: 800; letter-spacing: 0; line-height: 1; }
@@ -42,6 +45,8 @@ CSS = """
 .hd .slab svg { width: 62px; height: 62px; } .hd .slab .ac { fill: var(--ink, #fff); } .hd .slab .ac [stroke] { stroke: var(--ink, #fff); }
 .hd h1 { font: 800 clamp(3rem, 5.4vw, 5.2rem)/.86 var(--disp); margin: 0; padding: .4rem 0 .5rem; letter-spacing: -.005em; }
 .hd p { color: var(--mut); margin: 0; font-size: 1.05rem; }
+
+.st-key-share { position: absolute !important; z-index: 5; top: 3.3rem; right: 3rem; width: 150px !important; }
 
 /* key figures: one strip, like a timing screen, not a row of cards */
 .fig { display: flex; flex-wrap: wrap; border-top: 3px solid var(--livery); border-bottom: 1px solid var(--line); margin: .5rem 0 1rem; }
@@ -102,7 +107,7 @@ section[data-testid="stSidebar"][data-collapsed="true"] { min-width: 0 !importan
 [data-testid="stSidebarNavLink"]::after { background: var(--livery); -webkit-mask-image: var(--ia); mask-image: var(--ia); transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); }
 [data-testid="stSidebarNavLink"]:hover { color: var(--chalk); } [data-testid="stSidebarNavLink"]:hover::after { transform: var(--mv); }
 [data-testid="stSidebarUserContent"] { padding: .8rem .5rem 1rem; } [data-testid="stSidebar"] [data-testid="stPopover"] button { width: 100%; padding: .3rem .2rem; font-size: .82rem; }
-@media (max-width: 768px) { .stMainBlockContainer { padding: 3.2rem 1rem 3rem; } .hd { gap: .9rem; min-height: 80px; } .hd .slab { flex-basis: 84px; } .hd .slab svg { width: 40px; height: 40px; } .fig > div { flex-basis: 40%; } .fig > div:first-child { flex-basis: 100%; } .next { grid-template-columns: 1fr; } }
+@media (max-width: 768px) { .st-key-share { top: .55rem; right: 1rem; } .stMainBlockContainer { position: relative; } .stMainBlockContainer { padding: 3.2rem 1rem 3rem; } .hd { gap: .9rem; min-height: 80px; } .hd .slab { flex-basis: 84px; } .hd .slab svg { width: 40px; height: 40px; } .fig > div { flex-basis: 40%; } .fig > div:first-child { flex-basis: 100%; } .next { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .roll { --n: var(--to) !important; } }
 </style>
 """
@@ -142,6 +147,20 @@ def livery(color: str | None, slot=None):
     (slot or st).markdown(f"<style>:root {{ --livery: {color}; --ink: {_ink(color)}; }}</style>", unsafe_allow_html=True)
 
 
+_share = components.declare_component("f1_share", path=str(Path(__file__).resolve().parents[1] / "components" / "share"))
+
+
+def share(query: str):
+    """The Copy link button: the current address with the complete view, whatever the address bar shows."""
+    with st.container(key="share"):
+        _share(query=query, key="share_link", default=None)
+
+
+def title(text: str):
+    """The browser tab's title, which is also what a bookmark or a shared link is called."""
+    st.set_page_config(page_title=f"{text}, F1 Analytics")
+
+
 def page(title: str, sub: str, icon: str):
     st.markdown(f'<div class="hd"><div class="slab">{icons.inline(icon)}</div><div><h1>{title}</h1><p>{sub}</p></div></div>', unsafe_allow_html=True)
 
@@ -173,7 +192,7 @@ def fmt_lap(s: float | None) -> str:
 
 def show(fig: go.Figure, height: int = 420, key: str | None = None):
     fig.update_layout(height=height)
-    st.plotly_chart(fig, use_container_width=True, theme=None, config={"displaylogo": False}, key=key)
+    st.plotly_chart(fig, width="stretch", theme=None, config={"displaylogo": False}, key=key)
 
 
 def no_laps_note():

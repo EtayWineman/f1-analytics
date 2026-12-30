@@ -3,7 +3,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from lib import data as D, ui
+from lib import data as D, links, ui
 
 TYPE_COLORS = {"High-speed permanent": "#E10600", "Medium-speed permanent": "#3671C6", "Fast & low-drag": "#FFC906",
                "Street": "#27F4D2", "Tight street": "#B57EDC"}
@@ -13,14 +13,16 @@ cp = D.q("select * from marts.circuit_profiles order by last_year desc, grands_p
 cp["color"] = cp.cluster_name.map(TYPE_COLORS).fillna(ui.MUTED)
 years = D.seasons()
 
-t1, t2, t3 = st.tabs(["Track types", "Car vs track type", "Circuit profile"])
+t1, t2, t3 = links.tabs(["Track types", "Car vs track type", "Circuit profile"], "ci_tab")
 
 with t1:
     st.markdown("""**How it works.** Every circuit is described by how fast a pole lap is compared with the rest of that season's
 calendar (so eras compare fairly), corners per kilometer, and whether it is a street circuit. Each value is the median of the
 circuit's last eight Grands Prix, so the current layout dominates. Circuits used since 2000 are grouped with k-means;
 older circuits join the nearest group.""")
-    scope = st.radio("Circuits", ["On the calendar since 2020", "Used since 2000", "All since 1950"], horizontal=True, key="ci_scope")
+    scopes = ["On the calendar since 2020", "Used since 2000", "All since 1950"]
+    links.choice("ci_scope", "show", scopes, always=False)
+    scope = st.radio("Circuits", scopes, horizontal=True, key="ci_scope")
     first = {"On the calendar since 2020": 2020, "Used since 2000": 2000, "All since 1950": 0}[scope]
     s = cp[cp.last_year >= first]
     c1, c2 = st.columns([1.15, 1])
@@ -56,9 +58,10 @@ older circuits join the nearest group.""")
     summary["speed"] = (summary.speed * 100).round(0).astype(int).astype(str) + "%"
     summary["corners"] = summary.corners.round(1)
     st.dataframe(summary.rename(columns={"cluster_name": "Type", "circuits": "Circuits", "speed": "Pole speed vs median",
-                                         "corners": "Corners/km", "examples": "Most recent"}), hide_index=True, use_container_width=True)
+                                         "corners": "Corners/km", "examples": "Most recent"}), hide_index=True, width="stretch")
 
 with t2:
+    links.choice("ci_year", "year", years, name=str, always=t2.open)
     year = st.selectbox("Season", years, key="ci_year")
     g = D.q("""select q.constructor_id, q.constructor_name, q.color, p.cluster_name, median(q.gap_to_pole_pct) as gap, count(*) as races
                from marts.quali_gap_by_race q join staging.stg_races r using (race_key) join marts.circuit_profiles p using (circuit_id)
@@ -81,7 +84,9 @@ with t2:
 
 with t3:
     cur = cp[cp.last_year >= 2000]
-    cid = st.selectbox("Circuit", cur.circuit_id.tolist() + cp[cp.last_year < 2000].circuit_id.tolist(),
+    cids = cur.circuit_id.tolist() + cp[cp.last_year < 2000].circuit_id.tolist()
+    links.choice("ci_one", "circuit", cids, name=str, always=t3.open)
+    cid = st.selectbox("Circuit", cids,
                        format_func=lambda c: f"{cp.set_index('circuit_id').loc[c, 'name']} ({cp.set_index('circuit_id').loc[c, 'country']})", key="ci_one")
     c = cp.set_index("circuit_id").loc[cid]
     items = [(c.cluster_name, "Track type", c.color), (f"{int(c.grands_prix)}", f"Grands Prix · {int(c.first_year)}–{int(c.last_year)}", None),

@@ -345,8 +345,27 @@ function heroCam(dt) {                                         // a slow arc aro
 let last = 0; let loop = function (now) { requestAnimationFrame(loop); const dt = Math.min((now - last) / 1000, 0.1); last = now; frame(dt); };
 
 // ------------------------------------------------------------------ Streamlit bridge (component protocol v1)
+/** The view as short, stable words for the address. The moment on the lap is included only while paused. */
+let stateN = 0, sentKey = "", seenKey = "";
+function viewState() {
+  const o = { n: stateN, show: S.scene, a: S.A.code, b: S.B.code };
+  if (S.scene === "car") { if (S.open?.h) o.part = S.open.h.id; else { if (S.sys !== "all") o.system = S.sys; if (S.xray && S.sys !== "power") o.skin = "xray"; } }
+  else { if (S.cam !== "orbit") o.camera = S.cam; if (S.color !== "speed") o.color = S.color; if (S.scene === "lap" && S.cam !== "orbit" && S.follow === "B") o.follow = "b"; }
+  if (!S.playing && S.t > 0) o.t = S.t.toFixed(2);
+  return o;
+}
+function applyState(q) {
+  const has = (c) => P.drivers.some((d) => d.code === c); setDrivers(has(q.a) ? q.a : S.A.code, has(q.b) ? q.b : S.B.code);
+  S.color = ["speed", "pedals", "gear", "gap"].includes(q.color) ? q.color : "speed"; paintTrack(); S.follow = q.follow === "b" ? "B" : "A"; S.sys = "all"; S.xray = 0; S.explode = 0;
+  enter(["car", "lap", "grid"].includes(q.show) ? q.show : "car", true);
+  if (S.scene === "car") { if (hotspots.some((h) => h.id === q.part)) openSpot(q.part); else { if (systems.some(([k]) => k === q.system)) { S.sys = q.system; S.xray = q.system === "power" ? 1 : 0; if (SYSCAM[S.sys]) flyTo(...near(SYSCAM[S.sys]), 0); } if (q.skin === "xray") S.xray = 1; } }
+  else if (["chase", "onboard", "heli"].includes(q.camera)) setCam(q.camera);
+  const t = parseFloat(q.t); if (t > 0) { S.t = Math.min(t, endT()); S.playing = false; snap = true; }
+  titles(); tools(); poke(120);
+}
+setInterval(() => { if (!P || hero0 || !stateN) return; const k = JSON.stringify(viewState()); if (k === seenKey && k !== sentKey) { sentKey = k; post("streamlit:setComponentValue", { value: JSON.parse(k), dataType: "json" }); } seenKey = k; }, 350);
 function post(type, d = {}) { parent.postMessage({ isStreamlitMessage: true, type, ...d }, "*"); }
-addEventListener("message", (e) => { if (e.source !== parent || e.data?.type !== "streamlit:render") return; const a = e.data.args || {}; if (a.mode === "hero") S.cam = "orbit"; if (a.data && (!P || P.id !== a.data.id || P.stamp !== a.data.stamp)) load(a.data); if (a.mode === "hero" && a.hero) heroMode(a.hero); post("streamlit:setFrameHeight", { height: a.height || 780 }); });
+addEventListener("message", (e) => { if (e.source !== parent || e.data?.type !== "streamlit:render") return; const a = e.data.args || {}; if (a.mode === "hero") S.cam = "orbit"; if (a.data && (!P || P.id !== a.data.id || P.stamp !== a.data.stamp)) load(a.data); if (a.mode === "hero" && a.hero) heroMode(a.hero); if (a.state && P && a.state.n !== stateN) { stateN = a.state.n; applyState(a.state); } post("streamlit:setFrameHeight", { height: a.height || 780 }); });
 new ResizeObserver(size).observe(root); addEventListener("visibilitychange", () => poke(10)); Promise.all(["600", "800"].map((w) => document.fonts.load(`${w} 40px "Saira Extra Condensed"`))).then(() => { if (P) { setDrivers(S.A.code, S.B.code); } });
-window.__lab = { frameUp, heroMode, spin: (t) => { spinT = t; }, S, load, enter, openSpot, frame, setCam: (c) => { setCam(c); tools(); }, setDrivers, tour: (i) => { S.tour = i; tourStep(); }, stop: () => { loop = () => {}; }, cam, ctl, hero, R, poke, moments: () => S.moments, tools, paintTrack };
+window.__lab = { viewState, applyState, frameUp, heroMode, spin: (t) => { spinT = t; }, S, load, enter, openSpot, frame, setCam: (c) => { setCam(c); tools(); }, setDrivers, tour: (i) => { S.tour = i; tourStep(); }, stop: () => { loop = () => {}; }, cam, ctl, hero, R, poke, moments: () => S.moments, tools, paintTrack };
 size(); enter("car", true); if (!window.__noloop) requestAnimationFrame(loop); post("streamlit:componentReady", { apiVersion: 1 });
