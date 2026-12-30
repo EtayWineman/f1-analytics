@@ -241,10 +241,14 @@ def test_race_stoppage_is_skipped_and_flags_come_from_messages():
     cuts = X.stoppages([[0, 90, 100, 1900, 1950], [0, 95, 105, 1905]])
     clock = X.squeeze(cuts)
     assert cuts == [(105.0, 1795.0)] and clock(105) == 105 and clock(1900) == 111 and clock(1950) == 161
-    m = pd.DataFrame({"t_s": [50.0, 80, 200, 260, 400], "flag": [None, None, None, None, "RED"],
-                      "message": ["SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP", "VIRTUAL SAFETY CAR DEPLOYED", "VIRTUAL SAFETY CAR ENDING", "RED FLAG"]})
-    z = X.neutral(m, np.array([90.0, 180, 270]), 500.0)
-    assert [(x["k"], x["a"], x["b"]) for x in z] == [("sc", 50, 90), ("vsc", 200, 260), ("red", 400, 500)]
+    m = pd.DataFrame({"t_s": [50.0, 80, 200, 260, 400, 900], "flag": [None] * 6,
+                      "message": ["SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP", "VIRTUAL SAFETY CAR DEPLOYED", "VIRTUAL SAFETY CAR ENDING", "RED FLAG - RACE SUSPENDED", "RACE WILL RESUME AT 15:33"]})
+    z = X.neutral(m, np.array([90.0, 180, 270]), 3000.0, [(420.0, 1500.0), (1950.0, 150.0)])
+    assert [(x["k"], x["a"], x["b"]) for x in z] == [("sc", 50, 90), ("vsc", 200, 260), ("red", 400, 2100)]
+    early = pd.DataFrame({"t_s": [-900.0, 100, 160, 300], "flag": ["RED", None, None, None],
+                          "message": ["RED FLAG", "VSC DEPLOYED", "SAFETY CAR DEPLOYED", "SAFETY CAR IN THIS LAP"]})
+    z = X.neutral(early, np.array([90.0, 180, 360]), 3000.0)          # stopped before the timing starts; a VSC that became a safety car
+    assert [(x["k"], x["a"], x["b"]) for x in z] == [("vsc", 100, 160), ("sc", 160, 360)]
     p = X.penalties(pd.DataFrame({"t_s": [10.0, 20], "message": ["FIA STEWARDS: 5 SECOND TIME PENALTY FOR CAR 30 (LAW) - CAUSING A COLLISION",
                                                                 "FIA STEWARDS: PENALTY SERVED - 5 SECOND TIME PENALTY FOR CAR 30 (LAW) - DRIVING ERRATICALLY"]}))
     assert [x["text"] for x in p] == ["LAW: 5 second time penalty, causing a collision"]

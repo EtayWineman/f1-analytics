@@ -87,8 +87,9 @@ def squeeze(cuts: list[tuple[float, float]]):
     return lambda t: float(np.interp(t, x + [end], y + [end - off]))
 
 
-def neutral(msg: pd.DataFrame, lead: np.ndarray, end: float) -> list[dict]:
-    """Safety car, virtual safety car and red flag periods from race-control messages."""
+def neutral(msg: pd.DataFrame, lead: np.ndarray, end: float, cuts: list[tuple[float, float]] = ()) -> list[dict]:
+    """Safety car, virtual safety car and red flag periods from race-control messages. A red flag lasts until cars cross the
+    timing lines again: the restart itself is only announced ahead of time ("RACE WILL RESUME AT 15:33")."""
     out, open_ = [], {}
     restart = lambda t: float(lead[lead > t][0]) if (lead > t).any() else end  # noqa: E731
     for r in msg.sort_values("t_s").itertuples():
@@ -99,16 +100,24 @@ def neutral(msg: pd.DataFrame, lead: np.ndarray, end: float) -> list[dict]:
             if "vsc" in open_:
                 out.append({"k": "vsc", "a": open_.pop("vsc"), "b": r.t_s})
         elif "SAFETY CAR DEPLOYED" in m:
+            if "vsc" in open_:                                   # upgraded to a full safety car
+                out.append({"k": "vsc", "a": open_.pop("vsc"), "b": r.t_s})
             open_.setdefault("sc", r.t_s)
         elif "SAFETY CAR IN THIS LAP" in m and "sc" in open_:
             out.append({"k": "sc", "a": open_.pop("sc"), "b": restart(r.t_s)})       # racing resumes at the line
-        elif str(r.flag) == "RED" or m == "RED FLAG":
+        elif str(r.flag) == "RED" or m == "RED FLAG" or m.startswith("RED FLAG -"):          # the wording changed in 2026
             for k in ("sc", "vsc"):
                 if k in open_:
                     out.append({"k": k, "a": open_.pop(k), "b": r.t_s})
-            open_.setdefault("red", r.t_s)
-        elif "red" in open_ and (str(r.flag) == "GREEN" or "RESUME" in m or "STANDING START" in m or "ROLLING START" in m) and r.t_s > open_["red"] + 60:
-            out.append({"k": "red", "a": open_.pop("red"), "b": r.t_s})
+            back = r.t_s
+            for a, d in cuts:
+                if a + d > r.t_s and a < back + 400:
+                    back = a + d
+            if back > r.t_s:
+                out.append({"k": "red", "a": r.t_s, "b": back})
+            elif r.t_s > end - 600:                              # never restarted
+                out.append({"k": "red", "a": r.t_s, "b": end})
+            # otherwise the stoppage came on lap 1 and the timing data starts at the restart: nothing to show
     return out + [{"k": k, "a": a, "b": end} for k, a in open_.items()]
 
 
@@ -201,7 +210,7 @@ def race(year: int, rnd: int) -> dict | None:
     res = D.q("""select driver_code, position, grid, laps, race_time_s, reason_retired from marts.fct_results
                  where year = ? and round = ? and session = 'R' and driver_code is not null""", (year, rnd)).drop_duplicates("driver_code").set_index("driver_code")
     msg = D.q("select * from raw.ff1_messages where year = ? and round = ? and t_s is not null", (year, rnd)) if _has("ff1_messages") else pd.DataFrame()
-    stop = D.q("select driver_number, lap_number, stop_s, lane_s from raw.ff1_pits where year = ? and round = ?", (year, rnd)) if _has("ff1_pits") else pd.DataFrame()
+    stop = D.q("select driver_number, lap_number, stop_s, lane_s, t_s from raw.ff1_pits where year = ? and round = ?", (year, rnd)) if _has("ff1_pits") else pd.DataFrame()
     lane = D.q("""select d.abbreviation as code, p.lap, p.pit_lane_s from staging.stg_pit_stops p join staging.stg_drivers d using (driver_id)
                   where p.year = ? and p.round = ?""", (year, rnd))
     zero = float(np.nanmedian(laps[laps.lap_number == 1].lap_start_s))
@@ -222,10 +231,10 @@ def race(year: int, rnd: int) -> dict | None:
     cuts = stoppages(list(T.values()))
     T = {c: trim_parked(t, cuts) for c, t in T.items()}
     done = {c: len(t) // 3 for c, t in T.items()}
-    zones = neutral(msg, lead, end) if not msg.empty else neutral_from_laps(laps, T)
+    zones = neutral(msg, lead, end, cuts) if not msg.empty else neutral_from_laps(laps, T)
     if msg.empty:
         zones += [{"k": "red", "a": a, "b": a + d} for a, d in cuts]
-    zones = join([z for z in zones if z["b"] > 0 and z["a"] < end])
+    zones = join([z for z in zones if z["b"] > max(z["a"], 0) and z["a"] < end])
     total = int(max(done.values()))
     win = float(res.race_time_s.min())
     events, drivers, busy, usual = penalties(msg) if not msg.empty else [], [], {}, {}
@@ -249,7 +258,10 @@ def race(year: int, rnd: int) -> dict | None:
                     continue
                 sec = max(20.0, (t[3 * lap + 1] - t[3 * lap] - float(np.median(np.diff(t)[::3]))) / (1 - LANE_IN))
             still = float(s.stop_s.iloc[0]) if len(s) and s.stop_s.iloc[0] == s.stop_s.iloc[0] and 0 < s.stop_s.iloc[0] < 60 else None
-            pits.append({"lap": lap, "a": t[3 * lap] - LANE_IN * sec, "b": t[3 * lap] + (1 - LANE_IN) * sec, "s": still})
+            leaves = float(s.t_s.iloc[0]) - zero if len(s) and s.t_s.iloc[0] == s.t_s.iloc[0] else np.nan      # the feed stamps a stop when the car leaves the lane
+            if not t[3 * lap] < leaves < t[3 * lap] + sec:
+                leaves = t[3 * lap] + (1 - LANE_IN) * sec
+            pits.append({"lap": lap, "a": leaves - sec, "b": leaves, "s": still})
             tyre = by.compound.get(lap + 1)
             events.append({"t": t[3 * lap], "k": "pit", "who": code, "text": f"{code} pits" + (f" for {str(tyre).lower()}s" if tyre in ("SOFT", "MEDIUM", "HARD", "INTERMEDIATE") else " for full wets" if tyre == "WET" else "")
                            + (f", {still:.1f} s stop" if still else "")})
@@ -269,7 +281,7 @@ def race(year: int, rnd: int) -> dict | None:
     for z in zones:
         name = {"sc": "Safety car", "vsc": "Virtual safety car", "red": "Red flag"}[z["k"]]
         events.append({"t": z["a"], "k": z["k"], "text": name if z["k"] != "red" else f"Red flag: race stopped for {max(1, round((z['b'] - z['a']) / 60))} min"})
-        if z["b"] < end and z["k"] != "red":
+        if z["b"] < end and z["k"] != "red" and not any(o is not z and o["a"] == z["b"] for o in zones):
             events.append({"t": z["b"], "k": "green", "text": f"{name} ends"})
     fast = laps[(laps.lap_number > 1) & laps.lap_time_s.notna()]
     if len(fast):
