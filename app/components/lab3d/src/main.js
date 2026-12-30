@@ -121,7 +121,7 @@ function setDrivers(a, b) {
   if (carA) { carA.setLivery(colA, S.A.code, S.A.num); carA.setTyre(S.A.tyre); carB.setLivery(colB, S.B.code, S.B.num); carB.setTyre(S.B.tyre); }
   if (T) paintTrack();
   S.moments = moments(P, S.A, S.B); spots(); $("ka").textContent = S.A.code; $("kb").textContent = S.B.code;
-  hudShell(); traces(); titles(); if (S.scene === "race" && race && carA) dress(); if (S.open) card(); tools(); poke(30);
+  hudShell(); traces(); titles(); if (S.scene === "race" && race && carA) { dress(); flagNow = undefined; spotPins.forEach((x) => { x.e.style.display = "none"; }); } if (S.open) card(); tools(); poke(30);
 }
 function load(p) {
   const same = P && P.id === p.id; P = p; P.drivers.forEach((d) => { d.s ??= stats(P, d); });
@@ -451,7 +451,7 @@ function viewState() {
 }
 function applyState(q) {
   const has = (c) => P.drivers.some((d) => d.code === c); setDrivers(has(q.a) ? q.a : S.A.code, has(q.b) ? q.b : S.B.code);
-  S.color = ["speed", "pedals", "gear", "gap"].includes(q.color) ? q.color : "speed"; paintTrack(); S.follow = q.follow === "b" ? "B" : "A"; S.sys = "all"; S.xray = 0; S.explode = 0;
+  S.color = ["speed", "pedals", "gear", "gap"].includes(q.color) ? q.color : "speed"; paintTrack(); flagNow = undefined; S.follow = q.follow === "b" ? "B" : "A"; S.sys = "all"; S.xray = 0; S.explode = 0;
   enter(["car", "lap", "grid", "race"].includes(q.show) ? q.show : "car", true); if (S.scene === "race" && race.D.some((d) => d.code === q.a)) follow(q.a, true);
   if (S.scene === "car") { if (hotspots.some((h) => h.id === q.part)) openSpot(q.part); else { if (systems.some(([k]) => k === q.system)) { S.sys = q.system; S.xray = q.system === "power" ? 1 : 0; if (SYSCAM[S.sys]) flyTo(...near(SYSCAM[S.sys]), 0); } if (q.skin === "xray") S.xray = 1; } }
   else if (["chase", "onboard", "heli"].includes(q.camera) && !(S.scene === "race" && q.camera === "onboard")) { setCam(q.camera); if (S.scene === "race") setRate(2); }

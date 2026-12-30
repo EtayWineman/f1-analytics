@@ -1,11 +1,54 @@
 # F1 Analytics
 
-Every Formula 1 season since 1950 in one app, updated automatically after each session. You can look up any driver or team, put up to four of them side by side, take apart any race weekend down to the telemetry, and follow live title odds and next-race forecasts.
+**[Open the app: apex-f1-data.streamlit.app](https://apex-f1-data.streamlit.app)**
 
-**Stack:** Python end to end. F1DB + FastF1/OpenF1 → Parquet lake → DuckDB → dbt → Streamlit + Plotly, refreshed by GitHub Actions.
+Every Formula 1 season since 1950 in one place, updated automatically after each race weekend. Look up any driver or team, compare up to four drivers side by side, replay whole races in 3D, and follow title odds and forecasts for the next race.
+
+[![The landing page, with the championship leader's car in 3D](docs/images/home.jpg)](https://apex-f1-data.streamlit.app)
 
 ![CI](https://github.com/EtayWineman/f1-analytics/actions/workflows/ci.yml/badge.svg)
 ![Refresh data](https://github.com/EtayWineman/f1-analytics/actions/workflows/refresh.yml/badge.svg)
+
+## See it in action
+
+Every view has its own link. Click a picture to open it live.
+
+| | |
+|---|---|
+| [![Race replay from the helicopter camera](docs/images/race-replay.jpg)](https://apex-f1-data.streamlit.app/lab?year=2025&round=16&show=race&a=NOR&camera=heli&t=100.9) | [![Race replay under a safety car](docs/images/race-overview.jpg)](https://apex-f1-data.streamlit.app/lab?year=2025&round=15&show=race&a=VER&t=1900) |
+| **Race replay.** Norris attacks Verstappen on lap 2 at Monza, 2025 | **Every car, every lap.** The field under the safety car at Zandvoort, 2025 |
+| [![The 3D car with its labeled parts](docs/images/car.jpg)](https://apex-f1-data.streamlit.app/lab?year=2026&round=23&show=car) | [![Two qualifying laps compared in 3D](docs/images/lap.jpg)](https://apex-f1-data.streamlit.app/lab?year=2025&round=16&show=lap&a=VER&b=NOR&t=31.5) |
+| **Inside the car.** 18 parts, explained with that lap's telemetry | **Two laps, one start.** Where 0.077 seconds came from |
+| [![Tire strategy for one race](docs/images/strategy.jpg)](https://apex-f1-data.streamlit.app/race?year=2025&round=16&tab=strategy-pace) | [![Title odds after each round](docs/images/title-odds.jpg)](https://apex-f1-data.streamlit.app/ratings?tab=title-odds) |
+| **Any race since 1950.** Results, strategy, pace and telemetry | **Predictions.** Title odds after every round, from 4,000 simulated seasons |
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["F1DB<br/>results since 1950"] --> L
+    B["OpenF1 or FastF1<br/>laps and telemetry"] --> L
+    L["Parquet lake<br/>one file per session"] --> D["DuckDB<br/>raw tables"]
+    D --> T["dbt<br/>models and tests"]
+    T --> M["Python<br/>ratings, odds, forecasts"]
+    M --> R["GitHub release<br/>one database file"]
+    R --> S["Streamlit app"]
+```
+
+* **Automatic.** GitHub Actions runs the whole pipeline every four hours and after each qualifying and race. Nothing is updated by hand.
+* **Incremental.** Only sessions that are not in the lake yet are downloaded, within the source's rate limit.
+* **Tested before it is published.** dbt checks the data, and then every page of the app is opened against the new database. If either fails, the app keeps the last good version.
+* **Measured.** The forecast is scored on past races it had not seen, next to simple baselines, and the app shows the result.
+
+| At the end of the 2026 season | |
+|---|---|
+| Championship races | 1,172 across 77 seasons |
+| Drivers | 862 |
+| Laps with timing data | about 250,000 |
+| Telemetry samples | about 1.9 million |
+| Database the app downloads | 57 MB |
+
+**Built with** Python, SQL, DuckDB, dbt, Streamlit, Plotly, three.js and GitHub Actions.
 
 ## What's in the app
 
@@ -15,13 +58,13 @@ Every Formula 1 season since 1950 in one app, updated automatically after each s
 | **Season** | Standings and how they moved through the year, title odds, the latest podium, next-race forecast |
 | **Drivers** | Career, teammate head-to-heads, season detail and rating history; **compare** 2–4 drivers, aligned by season or by career year |
 | **Teams** | History, season detail, reliability and pit crew, driver line-ups; **compare** teams across any span of seasons |
-| **Race explorer** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tyre degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle), and practice long runs next to real race pace |
+| **Races** | Any race since 1950: results, qualifying, lap chart and gaps, stints and race pace, tire degradation, telemetry (track map of who was faster where, speed trace with braking zones, running delta, throttle), and practice long runs next to real race pace |
 | **3D Lab** | Real telemetry replayed in 3D: a detailed car you can x-ray and take apart, with 18 explained parts, one lap between any two drivers with chase, onboard and helicopter cameras and a guided walk-through of where the time is won, the whole grid running at once, and full race replays from 2023: every car, lap, stop, pass and flag |
 | **Circuits** | Every circuit grouped into track types, which car is strongest on which type in any season, and a profile per circuit |
 | **Predictions** | Teammate-based Elo ratings across all eras, Monte Carlo title odds round by round, next-race qualifying forecast, and a scorecard of how accurate that forecast has been |
-| **Strategy & car performance** | Car development through a season, speed profile, tyre degradation, pit crews, engine reliability, weather (which cars like heat, who is strongest in the wet) |
+| **Strategy** | Car development through a season, speed profile, tire degradation, pit crews, engine reliability, weather (which cars like heat, who is strongest in the wet) |
 
-Lap-level data (laps, stints, practice long runs, telemetry, weather) comes from the official timing feed. Everything else goes back to 1950.
+Laps, stints, telemetry and weather start in 2023. Everything else goes back to 1950.
 
 ### Lap data: FastF1 or OpenF1
 
@@ -34,13 +77,7 @@ Since October 2026, Formula 1's live-timing archive, which FastF1 reads, needs a
 
 Both write the same tables, so the app does not care which one ran. If you add the secrets later, the next runs backfill 2018–2022 with FastF1 and skip what OpenF1 already loaded.
 
-## Architecture
-
-```
-F1DB (git, YAML) ──┐                        ┌─ staging (views) ─┐
-                   ├─► data/lake/*.parquet ─► DuckDB raw schema ─► dbt ─► marts (tables) ─► pipeline/analytics.py ─► Streamlit
-FastF1 (live timing)┘   incremental per session                   models + data tests       ratings · title odds · forecast
-```
+## Under the hood
 
 * **Ingest.** `pipeline/ingest_openf1.py` is the OpenF1 equivalent of the FastF1 ingester: it rebuilds per-lap track status from race-control messages, race positions from lap end times, and telemetry distance by integrating speed. `pipeline/ingest_f1db.py` clones [F1DB](https://github.com/f1db/f1db) and flattens it into 34 Parquet tables. `pipeline/ingest_fastf1.py` is incremental: a manifest records every session already loaded, so each run fetches only new sessions (newest first, with a session and time budget). It writes laps, results, weather and each driver's fastest lap resampled to a 10 m grid (qualifying and race), plus practice laps for long-run analysis.
 * **Warehouse.** `pipeline/load_warehouse.py` rebuilds `data/f1.duckdb` from the lake on every run, so builds are deterministic.
@@ -56,7 +93,7 @@ FastF1 (live timing)┘   incremental per session                   models + dat
 * **Speed.** Only the open tab of a page is built, query answers are cached until newer data arrives, new data is downloaded in the background, and the chart code is fetched while the first page is being read.
 * **Links.** Every selection lives in the address (`/race?year=1988&round=16`, `/drivers?view=compare&drivers=ayrton-senna,alain-prost`, `/lab?...&show=lap&a=VER&b=NOR&camera=heli&t=31.50`), so a link opens the same view, including the 3D Lab's camera and the moment on the lap. `app/lib/links.py` uses stable ids, ignores values that no longer exist, and changes the address only when the visitor changes something, so the Back button works. **Copy link** always copies the complete view.
 * **Design.** `app/lib/ui.py` holds the design system and `app/lib/icons.py` the icon set (two layers per icon, so the accent part can move). The accent color is a CSS variable, `--livery`: each page sets it from the driver, team or winner on screen, and visitors can pin a team. Page changes, tabs and charts are animated in CSS, and all of it is switched off for visitors who prefer reduced motion. Display type is Saira Extra Condensed (SIL Open Font License).
-* **App.** `app/` is a multipage Streamlit app. It reads the warehouse read-only and caches each query for an hour.
+* **App.** `app/` is a multipage Streamlit app. It reads the warehouse read-only and keeps each query's answer until newer data arrives.
 
 ## How the data stays fresh
 
@@ -76,17 +113,18 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-pipeline.txt
 
 python pipeline/run.py --skip-fastf1        # F1DB only, about 1 minute
-python pipeline/run.py --max-sessions 20    # add the 20 most recent FastF1 sessions
+python pipeline/run.py --max-sessions 20    # add the 20 most recent sessions with lap data
 
 F1_OFFLINE=1 streamlit run app/main.py      # use the local warehouse instead of downloading
-pytest -q tests                             # every page and both compare modes
+pytest -q tests                             # every page and tab
 ```
 
 | Environment variable | Default | Meaning |
 |---|---|---|
-| `F1_DATA_DIR` | `./data` | Lake, caches and warehouse |
+| `F1_DATA_DIR` | `./data` | Where the pipeline keeps the lake, caches and warehouse |
+| `F1_WAREHOUSE` | `./data/f1.duckdb` | The database file the app opens |
 | `F1_DATA_URL` | the `data-latest` release asset | Where the app downloads the warehouse from |
-| `F1_OFFLINE` | unset | `1` = never download; use the local `data/f1.duckdb` |
+| `F1_OFFLINE` | unset | `1` = never download; use the local database |
 
 ## Deploy (Streamlit Community Cloud)
 
@@ -98,15 +136,17 @@ pytest -q tests                             # every page and both compare modes
 
 ```
 app/            Streamlit app: main.py, views/ (one file per page), lib/ (data access, UI kit), static/ (fonts)
-pipeline/       ingest_f1db.py, ingest_fastf1.py, load_warehouse.py, analytics.py, run.py, config.py
-dbt/            models/staging, models/marts, macros, seeds (team colours), tests
-tests/          Streamlit AppTest smoke tests
+pipeline/       ingest_*.py (one per source), load_warehouse.py, analytics.py, run.py, config.py
+dbt/            models/staging, models/marts, macros, seeds (team colors), tests
+tests/          every page and tab, shareable links, ingestion, race replay
+docs/           pictures for this README
 .github/        ci.yml (build + tests on every push), refresh.yml (scheduled data refresh + release)
 ```
 
 ## Data and credits
 
 * [F1DB](https://github.com/f1db/f1db): results, qualifying, standings, pit stops, entrants and circuits since 1950 (CC BY 4.0).
-* [FastF1](https://github.com/theOehrly/Fast-F1): laps, tyres, weather and telemetry from the official live-timing feed.
+* [OpenF1](https://openf1.org): laps, tires, weather, telemetry and race control messages since 2023.
+* [FastF1](https://github.com/theOehrly/Fast-F1): the same from the official live-timing feed, if you add an F1 TV login.
 
 This is an unofficial project, not affiliated with Formula 1, the FIA or any team. F1 and FORMULA 1 are trademarks of Formula One Licensing B.V.
