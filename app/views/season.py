@@ -84,7 +84,7 @@ if not odds.empty:
     ui.show(fig, 360, key="odds")
 
 st.subheader("Latest race")
-last = D.q("select race_key, official_name, race_date from marts.fct_results where year = ? and session='R' order by race_key desc limit 1", (year,))
+last = D.q("select race_key, round, official_name, race_date from marts.fct_results where year = ? and session='R' order by race_key desc limit 1", (year,))
 if not last.empty:
     rk = int(last.race_key.iloc[0])
     res = D.q("select position, driver_name, constructor_name, constructor_color, grid, points, reason_retired, race_time_s "
