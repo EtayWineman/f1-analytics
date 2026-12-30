@@ -55,6 +55,8 @@ laps_ok = D.has_laps(year) and D.q("select count(*) n from raw.ff1_laps where ye
 ui.title(f"{race.official_name}")
 if D.q("select count(*) n from raw.ff1_telemetry where year = ? and round = ?", (year, rnd)).n.iloc[0]:
     full = race3d.race(int(year), int(rnd)) is not None
+    if full:
+        st.page_link("views/report.py", label="Read the race report", query_params={"year": str(year), "round": str(rnd)})
     st.page_link("views/lab.py", label="Replay the whole race in 3D" if full else "Watch this weekend's fastest laps in the 3D Lab",
                  query_params={"year": str(year), "round": str(rnd), **({"show": "race"} if full else {})})
 tabs = links.tabs(["Results", "Qualifying", "Lap chart & gaps", "Strategy & pace", "Telemetry", "Weekend"], "race_tab")

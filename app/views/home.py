@@ -3,7 +3,7 @@ from datetime import date
 
 import streamlit as st
 
-from lib import data as D, lab, ui
+from lib import data as D, lab, report, ui
 from lib.lab3d import lab3d
 
 year = D.seasons()[0]
@@ -58,6 +58,13 @@ with c2:
         art = f'<svg viewBox="0 0 320 170" role="img" aria-label="Outline of {r.circuit}"><path class="bed" pathLength="1" d="{o}"/><path class="ln" pathLength="1" d="{o}"/><path class="car" pathLength="1" d="{o}"/></svg>' if o else ""
         rows = "".join(f'<li style="--c:{f.color}"><b>{int(f.pred_position)}</b>{f.driver_name}<em>{"" if i == 0 else f"+{f.pred_gap_pct - fc.pred_gap_pct.iloc[0]:.2f}%"}</em></li>' for i, f in enumerate(fc.itertuples()))
         st.markdown(f'<div class="next">{art}<div><p>Round {int(r["round"])}, {r.race_date:%B} {r.race_date.day}, {r.race_date.year}. Our qualifying forecast:</p><ol>{rows}</ol></div></div>', unsafe_allow_html=True)
+
+newest = report.races().head(1)
+rep = report.report(int(newest.year[0]), int(newest["round"][0])) if len(newest) else None
+if rep:
+    st.markdown("## Latest race report")
+    st.markdown(f"**{newest.circuit[0]} {rep['year']}: {rep['head']}.** {rep['intro']}")
+    st.page_link("views/report.py", label="Read the full report", query_params={"year": str(rep["year"]), "round": str(rep["round"])})
 
 st.markdown(f"## {year}, race by race")
 st.markdown("Every circuit drawn from the cars' own position data, in the winning team's color.")

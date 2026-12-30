@@ -21,45 +21,45 @@ if t1.open:
 calendar (so eras compare fairly), corners per kilometer, and whether it is a street circuit. Each value is the median of the
 circuit's last eight Grands Prix, so the current layout dominates. Circuits used since 2000 are grouped with k-means;
 older circuits join the nearest group.""")
-    scopes = ["On the calendar since 2020", "Used since 2000", "All since 1950"]
-    links.choice("ci_scope", "show", scopes, always=False)
-    scope = st.radio("Circuits", scopes, horizontal=True, key="ci_scope")
-    first = {"On the calendar since 2020": 2020, "Used since 2000": 2000, "All since 1950": 0}[scope]
-    s = cp[cp.last_year >= first]
-    c1, c2 = st.columns([1.15, 1])
-    with c1:
-        fig = go.Figure()
-        for name, g in s.groupby("cluster_name"):
-            # label only the circuits that stand apart; the crowded middle is readable on hover
-            far = ((g.speed_index - 1).abs() > 0.12) | ((g.turns_per_km - s.turns_per_km.median()).abs() > 0.8)
-            fig.add_trace(go.Scatter(x=g.turns_per_km, y=g.speed_index * 100, mode="markers+text", name=name,
-                                     text=np.where(far, g.name, ""), hovertext=g.name,
-                                     textposition="top center", textfont=dict(size=10),
-                                     marker=dict(size=np.clip(g.grands_prix, 4, 70) ** 0.5 * 3 + 4, color=TYPE_COLORS.get(name, ui.MUTED),
-                                                 line=dict(width=1, color="#15151E")),
-                                     customdata=np.stack([g.pole_kmh_last.round(0), g.grands_prix, g.length_km], axis=1),
-                                     hovertemplate="%{hovertext}<br>pole speed %{y:.0f}% of season median (%{customdata[0]} km/h)"
-                                                   "<br>%{x:.1f} corners/km · %{customdata[2]} km · %{customdata[1]} GPs<extra></extra>"))
-        fig.add_hline(y=100, line=dict(color=ui.MUTED, dash="dot", width=1))
-        fig.update_layout(title="Speed vs corners (bubble size: Grands Prix held)", xaxis_title="Corners per km",
-                          yaxis_title="Pole lap speed, % of season median", legend=dict(orientation="h", y=-0.2))
-        ui.show(fig, 560, key="ci_scatter")
-    with c2:
-        fig = go.Figure()
-        for name, g in s.groupby("cluster_name"):
-            fig.add_trace(go.Scattergeo(lon=g.lon, lat=g.lat, text=g.name + " · " + g.country, mode="markers", name=name,
-                                        marker=dict(size=9, color=TYPE_COLORS.get(name, ui.MUTED), line=dict(width=1, color="#15151E")),
-                                        hovertemplate="%{text}<extra></extra>", showlegend=False))
-        fig.update_geos(projection_type="natural earth", showcountries=True, countrycolor="#2E2E38", showcoastlines=False,
-                        landcolor="#1F1F27", bgcolor="rgba(0,0,0,0)", showocean=False, showframe=False)
-        fig.update_layout(title="Where they are", margin=dict(l=0, r=0, t=40, b=0))
-        ui.show(fig, 560, key="ci_map")
-    summary = s.groupby("cluster_name").agg(circuits=("name", "count"), speed=("speed_index", "mean"), corners=("turns_per_km", "mean"),
-                                            examples=("name", lambda x: ", ".join(x.head(6)))).reset_index()
-    summary["speed"] = (summary.speed * 100).round(0).astype(int).astype(str) + "%"
-    summary["corners"] = summary.corners.round(1)
-    st.dataframe(summary.rename(columns={"cluster_name": "Type", "circuits": "Circuits", "speed": "Pole speed vs median",
-                                         "corners": "Corners/km", "examples": "Most recent"}), hide_index=True, width="stretch")
+        scopes = ["On the calendar since 2020", "Used since 2000", "All since 1950"]
+        links.choice("ci_scope", "show", scopes, always=False)
+        scope = st.radio("Circuits", scopes, horizontal=True, key="ci_scope")
+        first = {"On the calendar since 2020": 2020, "Used since 2000": 2000, "All since 1950": 0}[scope]
+        s = cp[cp.last_year >= first]
+        c1, c2 = st.columns([1.15, 1])
+        with c1:
+            fig = go.Figure()
+            for name, g in s.groupby("cluster_name"):
+                # label only the circuits that stand apart; the crowded middle is readable on hover
+                far = ((g.speed_index - 1).abs() > 0.12) | ((g.turns_per_km - s.turns_per_km.median()).abs() > 0.8)
+                fig.add_trace(go.Scatter(x=g.turns_per_km, y=g.speed_index * 100, mode="markers+text", name=name,
+                                         text=np.where(far, g.name, ""), hovertext=g.name,
+                                         textposition="top center", textfont=dict(size=10),
+                                         marker=dict(size=np.clip(g.grands_prix, 4, 70) ** 0.5 * 3 + 4, color=TYPE_COLORS.get(name, ui.MUTED),
+                                                     line=dict(width=1, color="#15151E")),
+                                         customdata=np.stack([g.pole_kmh_last.round(0), g.grands_prix, g.length_km], axis=1),
+                                         hovertemplate="%{hovertext}<br>pole speed %{y:.0f}% of season median (%{customdata[0]} km/h)"
+                                                       "<br>%{x:.1f} corners/km · %{customdata[2]} km · %{customdata[1]} GPs<extra></extra>"))
+            fig.add_hline(y=100, line=dict(color=ui.MUTED, dash="dot", width=1))
+            fig.update_layout(title="Speed vs corners (bubble size: Grands Prix held)", xaxis_title="Corners per km",
+                              yaxis_title="Pole lap speed, % of season median", legend=dict(orientation="h", y=-0.2))
+            ui.show(fig, 560, key="ci_scatter")
+        with c2:
+            fig = go.Figure()
+            for name, g in s.groupby("cluster_name"):
+                fig.add_trace(go.Scattergeo(lon=g.lon, lat=g.lat, text=g.name + " · " + g.country, mode="markers", name=name,
+                                            marker=dict(size=9, color=TYPE_COLORS.get(name, ui.MUTED), line=dict(width=1, color="#15151E")),
+                                            hovertemplate="%{text}<extra></extra>", showlegend=False))
+            fig.update_geos(projection_type="natural earth", showcountries=True, countrycolor="#2E2E38", showcoastlines=False,
+                            landcolor="#1F1F27", bgcolor="rgba(0,0,0,0)", showocean=False, showframe=False)
+            fig.update_layout(title="Where they are", margin=dict(l=0, r=0, t=40, b=0))
+            ui.show(fig, 560, key="ci_map")
+        summary = s.groupby("cluster_name").agg(circuits=("name", "count"), speed=("speed_index", "mean"), corners=("turns_per_km", "mean"),
+                                                examples=("name", lambda x: ", ".join(x.head(6)))).reset_index()
+        summary["speed"] = (summary.speed * 100).round(0).astype(int).astype(str) + "%"
+        summary["corners"] = summary.corners.round(1)
+        st.dataframe(summary.rename(columns={"cluster_name": "Type", "circuits": "Circuits", "speed": "Pole speed vs median",
+                                             "corners": "Corners/km", "examples": "Most recent"}), hide_index=True, width="stretch")
 
 if t2.open:
     with t2:

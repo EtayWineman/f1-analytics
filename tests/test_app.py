@@ -1,5 +1,6 @@
 """Smoke tests: every page renders without exceptions, including compare modes and older seasons."""
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 os.environ.setdefault("F1_OFFLINE", "1")
 APP = "../app/main.py"
-PAGES = ["views/home.py", "views/season.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
+PAGES = ["views/home.py", "views/season.py", "views/report.py", "views/drivers.py", "views/teams.py", "views/race.py", "views/lab.py", "views/circuits.py", "views/ratings.py", "views/strategy.py", "views/about.py"]
 
 
 def run(page, setup=None, **address):
@@ -266,3 +267,31 @@ def test_race_replay_agrees_with_the_results():
         assert all(b >= a for d in p["drivers"] for a, b in zip(d["t"], d["t"][1:])), (y, r)
         assert len({d["code"] for d in p["drivers"]}) == len(p["drivers"]) and p["drivers"][0]["pos"] == 1
         assert all(0 <= e["t"] <= p["end"] for e in p["events"])
+
+
+def test_report_lead_changes_and_stints():
+    from lib import report as R
+    # A leads, stops on lap 3 and hands the lead to B, who then retires from it
+    a = {"code": "A", "grid": 2, "t": [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 330, 360, 391], "pits": [{"lap": 3}], "out": False}
+    b = {"code": "B", "grid": 1, "t": [0, 31, 61, 91, 121, 151, 181, 211, 241, 271], "pits": [], "out": True}
+    P = R.positions([a, b])
+    assert P == [{"A": 2, "B": 1}, {"A": 1, "B": 2}, {"A": 1, "B": 2}, {"A": 1, "B": 2}, {"A": 1}]
+    M, leader = R.lead_moments(P, {"A": a, "B": b}, [], lambda t: 1, {"A": "Alfa", "B": "Bravo"}, "A")
+    assert leader == ["A"] * 4 and [m["text"] for m in M] == ["Alfa takes the lead from pole-sitter Bravo on the opening lap"]
+    assert R.stints("MMMHHH", [1, 2, 3, 1, 2, 3], 6, [{"lap": 3}]) == [("M", 3), ("H", 3)]
+    assert R.stints("IIIIII", [1, 2, 3, 1, 2, 3], 6, []) == [("I", 3), ("I", 3)]           # new tires of the same kind under a red flag
+
+
+def test_every_recent_report_is_consistent():
+    from lib import report as R
+    s = R.races()
+    if s.empty:
+        pytest.skip("no lap data in this warehouse")
+    for y, r in list(zip(s.year, s["round"]))[:30]:
+        p = R.report(int(y), int(r))
+        if p is None:
+            continue
+        assert p["head"].startswith(p["last"][p["winner"]["code"]]) and not re.search(r"\bnan\b|None", " ".join([p["head"], p["intro"], *(m["text"] for m in p["moments"])])), (y, r)
+        assert len(p["moments"]) <= 9 and all(1 <= m["lap"] <= p["laps"] for m in p["moments"])
+        assert all(m["gain"] == m["from"] - m["to"] for m in p["up"] + p["down"])
+        assert all(sum(n for _, n in x["stints"]) <= p["laps"] for x in p["plan"])

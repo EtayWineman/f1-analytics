@@ -90,6 +90,18 @@ button[data-variant="segmented_control"][aria-checked="true"] { background: var(
 .laps div:hover path { animation: again 1.3s ease-in-out; stroke-width: 3.4; } .laps b { font: 800 1.5rem/1 var(--disp); margin-right: .45rem; } .laps span { color: var(--mut); font-size: .88rem; }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } } @keyframes again { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } } @keyframes lap { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 
+/* race report */
+.story { font-size: 1.15rem; line-height: 1.55; margin: .2rem 0 1.2rem !important; }
+.lead { display: flex; gap: 2px; margin: .5rem 0 0; } .lead div { flex: var(--n) 1 0; min-width: 0; background: var(--c); color: var(--i); font: 800 1.25rem/2.3rem var(--disp); height: 2.3rem; padding-left: .5rem; overflow: hidden; white-space: nowrap; }
+.leadz { position: relative; height: 7px; margin-top: 3px; background: #26262F; } .leadz i { position: absolute; top: 0; bottom: 0; left: var(--a); width: var(--w); background: #FFC400; } .leadz i.red { background: #FF2D20; }
+.leadx { display: flex; justify-content: space-between; color: var(--mut); font-size: .85rem; margin: .25rem 0 1.4rem; }
+.rows { display: grid; gap: 1px; margin: .3rem 0 1.2rem; } .rows > div { display: grid; grid-template-columns: var(--g, 4px minmax(0, 1fr) auto auto); align-items: center; gap: .8rem; padding: .42rem 0; border-top: 1px solid var(--line); }
+.rows i { width: 4px; height: 1.25rem; background: var(--c); transform: skewX(-12deg); } .rows b { font: 800 1.45rem/1 var(--disp); font-variant-numeric: tabular-nums; } .rows span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rows em { font-style: normal; color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; } .rows .up { color: #3DDC84; } .rows .dn { color: #FF6B5E; }
+.plan { display: flex; gap: 2px; height: 1.5rem; } .plan u { flex: var(--n) 1 0; min-width: 0; background: var(--t); color: #15151E; text-decoration: none; font-weight: 700; font-size: .85rem; line-height: 1.5rem; padding-left: .45rem; overflow: hidden; white-space: nowrap; } .plan s { flex: var(--n) 1 0; }
+.key { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; color: var(--mut); font-size: .9rem; } .key i { display: inline-block; width: .8rem; height: .8rem; background: var(--t); margin-right: .4rem; vertical-align: -.08rem; }
+.pace { height: .55rem; background: linear-gradient(90deg, var(--c) var(--w), #26262F var(--w)); }
+.st-key-moments [data-testid="stPageLink"] a { padding: .5rem .2rem; border-top: 1px solid var(--line); border-radius: 0; } .st-key-moments [data-testid="stPageLink"] p { max-width: none; font-size: 1.05rem; white-space: normal; } .st-key-moments { gap: 0 !important; }
+
 .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: .4rem 0 1.2rem; } .flow div { background: var(--panel); padding: 1rem 1.6rem 1.1rem 2rem; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%, 16px 50%); margin-right: -8px; color: var(--mut); font-size: .92rem; line-height: 1.35; } .flow b { display: block; font: 800 1.6rem/1.1 var(--disp); color: var(--chalk); } .flow div:last-child { background: var(--livery); color: var(--ink); } .flow div:last-child b { color: inherit; }
 
 /* navigation rail */
@@ -100,10 +112,10 @@ section[data-testid="stSidebar"][data-collapsed="true"] { min-width: 0 !importan
 [data-testid="stLogoSpacer"] { display: none; } [data-testid="stSidebarCollapseButton"] { position: absolute; right: 0; opacity: 0; } [data-testid="stSidebarHeader"]:hover [data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapseButton"]:focus-within { opacity: 1; }
 [data-testid="stSidebarNavItems"] { padding: 0; max-height: none !important; } [data-testid="stSidebarNavItems"] li { margin: 0; }
 [data-testid="stSidebarNavLinkContainer"], [data-testid="stSidebarNavLink"] { margin: 0 !important; width: 100%; }
-[data-testid="stSidebarNavLink"] { position: relative; display: block !important; height: 68px !important; min-height: 0 !important; padding: 43px 2px 0 !important; border-radius: 0 !important; text-align: center; color: var(--mut); background: none !important; }
+[data-testid="stSidebarNavLink"] { position: relative; display: block !important; height: 63px !important; min-height: 0 !important; padding: 40px 2px 0 !important; border-radius: 0 !important; text-align: center; color: var(--mut); background: none !important; }
 [data-testid="stSidebarNavLink"] > span:first-child { display: none; } [data-testid="stSidebarNavLink"] > span { display: block; height: auto; line-height: 1; margin: 0; padding: 0; } [data-testid="stSidebarNavLink"] [data-testid="stMarkdownContainer"] { overflow: visible; }
-[data-testid="stSidebarNavLink"] p { font-size: .82rem !important; line-height: 1.1; text-align: center; color: inherit; font-weight: 600; }
-[data-testid="stSidebarNavLink"]::before, [data-testid="stSidebarNavLink"]::after { content: ""; position: absolute; left: calc(50% - 14px); top: 12px; width: 28px; height: 28px; background: currentColor; -webkit-mask: var(--il) center/contain no-repeat; mask: var(--il) center/contain no-repeat; }
+[data-testid="stSidebarNavLink"] p { font-size: .82rem !important; line-height: 1.35; text-align: center; color: inherit; font-weight: 600; }
+[data-testid="stSidebarNavLink"]::before, [data-testid="stSidebarNavLink"]::after { content: ""; position: absolute; left: calc(50% - 14px); top: 9px; width: 28px; height: 28px; background: currentColor; -webkit-mask: var(--il) center/contain no-repeat; mask: var(--il) center/contain no-repeat; }
 [data-testid="stSidebarNavLink"]::after { background: var(--livery); -webkit-mask-image: var(--ia); mask-image: var(--ia); transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); }
 [data-testid="stSidebarNavLink"]:hover { color: var(--chalk); } [data-testid="stSidebarNavLink"]:hover::after { transform: var(--mv); }
 [data-testid="stSidebarUserContent"] { padding: .8rem .5rem 1rem; } [data-testid="stSidebar"] [data-testid="stPopover"] button { width: 100%; padding: .3rem .2rem; font-size: .82rem; }

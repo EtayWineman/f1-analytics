@@ -20,7 +20,8 @@ lib.code = code
 st.set_page_config(page_title="F1 Analytics", page_icon=str(Path(__file__).parent / "static" / "favicon.svg"), layout="wide", initial_sidebar_state="auto")
 
 # file, title, address, icon. The Material icon is only a fallback for browsers that cannot draw our own set.
-PAGES = [("home", "Home", "", "home", "home"), ("season", "Season", "season", "season", "trophy"), ("lab", "3D Lab", "lab", "lab", "view_in_ar"),
+PAGES = [("home", "Home", "", "home", "home"), ("season", "Season", "season", "season", "trophy"), ("report", "Report", "report", "report", "article"),
+         ("lab", "3D Lab", "lab", "lab", "view_in_ar"),
          ("drivers", "Drivers", "drivers", "drivers", "person"), ("teams", "Teams", "teams", "teams", "groups"), ("race", "Races", "race", "race", "flag"),
          ("circuits", "Circuits", "circuits", "circuits", "route"), ("ratings", "Predictions", "ratings", "ratings", "speed"),
          ("strategy", "Strategy", "strategy", "strategy", "tire_repair"), ("about", "About", "about", "about", "info")]

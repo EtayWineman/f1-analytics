@@ -144,21 +144,21 @@ on intermediates or full wets; a few drops on the sensor are not enough.""")
             st.caption("Slope of each team's race-pace gap to the fastest car against track temperature, dry races only. "
                        "A dozen races is a small sample: read it as a tendency, not a law.")
 
-    st.markdown("#### Rain masters (all seasons with lap data)")
-    wp = D.q("select * from marts.driver_wet_performance where wet_races >= ? order by wet_edge desc", (3,))
-    if wp.empty:
-        st.info("Not enough wet races with lap data yet. This fills in as the archive back to 2018 loads.")
-    else:
-        top = wp.head(20).iloc[::-1]
-        fig = go.Figure([
-            go.Bar(y=top.driver_name, x=top.wet_beat_rate * 100, orientation="h", name="Wet", marker_color=ui.TYRE["WET"]),
-            go.Bar(y=top.driver_name, x=top.dry_beat_rate * 100, orientation="h", name="Dry", marker_color=ui.MUTED)])
-        fig.update_layout(title="How often a driver finishes ahead of his teammate: wet vs dry races", barmode="group",
-                          xaxis=dict(title="% of races", range=[0, 100]), legend=dict(orientation="h", y=-0.12))
-        ui.show(fig, max(420, 34 * len(top) + 100), key="wx_wet")
-        st.dataframe(wp[["driver_name", "wet_races", "wet_beat_rate", "dry_beat_rate", "wet_edge", "wet_places_gained", "dry_places_gained"]]
-                     .rename(columns={"driver_name": "Driver", "wet_races": "Wet races", "wet_beat_rate": "Beat teammate (wet)",
-                                      "dry_beat_rate": "Beat teammate (dry)", "wet_edge": "Wet edge", "wet_places_gained": "Places gained (wet)",
-                                      "dry_places_gained": "Places gained (dry)"}),
-                     hide_index=True, width="stretch",
-                     column_config={c: st.column_config.NumberColumn(format="percent") for c in ["Beat teammate (wet)", "Beat teammate (dry)", "Wet edge"]})
+        st.markdown("#### Rain masters (all seasons with lap data)")
+        wp = D.q("select * from marts.driver_wet_performance where wet_races >= ? order by wet_edge desc", (3,))
+        if wp.empty:
+            st.info("Not enough wet races with lap data yet. This fills in as the archive back to 2018 loads.")
+        else:
+            top = wp.head(20).iloc[::-1]
+            fig = go.Figure([
+                go.Bar(y=top.driver_name, x=top.wet_beat_rate * 100, orientation="h", name="Wet", marker_color=ui.TYRE["WET"]),
+                go.Bar(y=top.driver_name, x=top.dry_beat_rate * 100, orientation="h", name="Dry", marker_color=ui.MUTED)])
+            fig.update_layout(title="How often a driver finishes ahead of his teammate: wet vs dry races", barmode="group",
+                              xaxis=dict(title="% of races", range=[0, 100]), legend=dict(orientation="h", y=-0.12))
+            ui.show(fig, max(420, 34 * len(top) + 100), key="wx_wet")
+            st.dataframe(wp[["driver_name", "wet_races", "wet_beat_rate", "dry_beat_rate", "wet_edge", "wet_places_gained", "dry_places_gained"]]
+                         .rename(columns={"driver_name": "Driver", "wet_races": "Wet races", "wet_beat_rate": "Beat teammate (wet)",
+                                          "dry_beat_rate": "Beat teammate (dry)", "wet_edge": "Wet edge", "wet_places_gained": "Places gained (wet)",
+                                          "dry_places_gained": "Places gained (dry)"}),
+                         hide_index=True, width="stretch",
+                         column_config={c: st.column_config.NumberColumn(format="percent") for c in ["Beat teammate (wet)", "Beat teammate (dry)", "Wet edge"]})
