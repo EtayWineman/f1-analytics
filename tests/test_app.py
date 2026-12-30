@@ -142,3 +142,16 @@ def test_circuit_outlines():
     o = lab.outline("monza")
     if o:                                                              # needs lap data, which CI builds without
         assert len(o["x"]) == len(o["y"]) > 50 and lab.outline_path(o).startswith("M")
+
+
+def test_code_updated_under_a_running_app():
+    """The host replaces files without a restart: pages must not run against modules from the previous version."""
+    at = AppTest.from_file(APP, default_timeout=120)
+    at.switch_page("views/season.py").run()
+    assert not at.exception
+    old = sys.modules["lib.ui"]
+    del old.title                                   # the version in memory lacks what the new page needs
+    sys.modules["lib"].code = "previous version"
+    at.run()
+    assert not at.exception, at.exception
+    assert sys.modules["lib.ui"] is not old

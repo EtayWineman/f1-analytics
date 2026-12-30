@@ -4,8 +4,18 @@ from pathlib import Path
 
 import streamlit as st
 
-sys.path.insert(0, str(Path(__file__).parent))
+HERE = Path(__file__).parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+# Streamlit Community Cloud updates the files under a running app. Pages are read fresh on every run, but imported
+# modules stay in memory, so a new page could meet an old module. Reload ours whenever their files have changed.
+code = tuple(sorted((f.name, f.stat().st_mtime_ns, f.stat().st_size) for f in (HERE / "lib").glob("*.py")))
+if "lib" in sys.modules and getattr(sys.modules["lib"], "code", None) != code:
+    for name in [m for m in list(sys.modules) if m == "lib" or m.startswith("lib.")]:
+        sys.modules.pop(name, None)
+import lib  # noqa: E402
 from lib import data as D, links, ui  # noqa: E402
+lib.code = code
 
 st.set_page_config(page_title="F1 Analytics", page_icon=str(Path(__file__).parent / "static" / "favicon.svg"), layout="wide", initial_sidebar_state="auto")
 
